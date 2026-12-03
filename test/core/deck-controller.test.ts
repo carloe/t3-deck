@@ -1,0 +1,894 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import type { ConnectionStatus } from "../../src/backend/backend.js";
+import type { T3Thread } from "../../src/backend/t3/wire.js";
+import { DeckController, type KeyTarget } from "../../src/core/deck-controller.js";
+import type { ShellState } from "../../src/core/shell-store.js";
+import type { KeyFace } from "../../src/render/face.js";
+import { BLANK } from "../../src/render/faces.js";
+import { type GlobalSettings, parseGlobal } from "../../src/settings.js";
+import { threadRow } from "../helpers/fixtures.js";
+
+// ---- fixture-derived rows -------------------------------------------------------------------
+
+const T0 = Date.parse("2026-12-04T12:00:00Z");
+const ago = (min: number): string => new Date(T0 - min * 60_000).toISOString();
+const BASE = threadRow();
+
+type Kind = "IDLE" | "WORKING" | "DONE" | "APPROVE" | "ASK" | "FAILED";
+
+/** A recorded thread row turned into the given state; unsettled, listed lineage, never visited. */
+function row(id: string, kind: Kind, o: { project?: string; min?: number; extra?: Partial<T3Thread> } = {}): T3Thread {
+	const min = o.min ?? 1;
+	const t: T3Thread = {
+		...structuredClone(BASE),
+		id,
+		projectId: o.project ?? "p1",
+		title: id,
+		providerInstanceId: "claudeAgent",
+		status: "idle",
+		activeRunId: null,
+		pendingRuntimeRequest: null,
+		lastError: null,
+		usageLimitResetAt: null,
+		latestRunStartedAt: null,
+		latestRunCompletedAt: null,
+		lastVisitedAt: null,
+		settledAt: null,
+		settledOverride: null,
+		snoozedUntil: null,
+		pinnedAt: null,
+		archivedAt: null,
+		deletedAt: null,
+		updatedAt: ago(min),
+		lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
+	};
+	switch (kind) {
+		case "WORKING":
+			Object.assign(t, { status: "running", activeRunId: `run-${id}`, latestRunStartedAt: ago(min) });
+			break;
+		case "DONE":
+			Object.assign(t, { latestRunStartedAt: ago(min + 5), latestRunCompletedAt: ago(min) });
+			break;
+		case "APPROVE":
+		case "ASK":
+			Object.assign(t, {
+				status: "running",
+				activeRunId: `run-${id}`,
+				latestRunStartedAt: ago(min + 5),
+				pendingRuntimeRequest: { id: `req-${id}`, kind: kind === "APPROVE" ? "command" : "user_input", createdAt: ago(min), blocking: true },
+			});
+			break;
+		case "FAILED":
+			Object.assign(t, { status: "failed", latestRunCompletedAt: ago(min) });
+			break;
+	}
+	return { ...t, ...o.extra };
+}
+
+const PROJECTS: Record<string, string> = { p1: "alpha", p2: "beta", p3: "gamma" };
+
+function shell(rows: T3Thread[]): ShellState {
+	return {
+		threads: new Map(rows.map((r) => [r.id, r])),
+		projects: new Map(Object.entries(PROJECTS).map(([id, title]) => [id, { id, title }])),
+		lastSequence: 1,
+		hasSnapshot: true,
+	};
+}
+
+// ---- harness --------------------------------------------------------------------------------
+
+let now = T0;
+const slot = (position: number): KeyTarget => ({ kind: "slot", position });
+const NEXT_ALL: KeyTarget = { kind: "next", scope: "all" };
+const NEXT_APPROVALS: KeyTarget = { kind: "next", scope: "approvals" };
+const PROJECTS_KEY: KeyTarget = { kind: "projects" };
+const STOP: KeyTarget = { kind: "stop" };
+const PROMPTS: KeyTarget = { kind: "prompts" };
+const LIVE: KeyTarget = { kind: "live" };
+const LIVE_STATUS: ConnectionStatus = { kind: "live" };
+
+function settings(o: Partial<GlobalSettings> = {}): GlobalSettings {
+	return { ...parseGlobal({}), showIdle: true, ...o };
+}
+
+function make(rows: T3Thread[], o: { settings?: Partial<GlobalSettings>; refuseWorking?: boolean; status?: ConnectionStatus } = {}): DeckController {
+	const c = new DeckController({ now: () => now, refuseWorking: o.refuseWorking ?? false });
+	c.setSettings(settings(o.settings));
+	c.setStatus(o.status ?? LIVE_STATUS);
+	c.setShell(shell(rows));
+	return c;
+}
+
+function advance(c: DeckController, ms: number): void {
+	const end = now + ms;
+	while (now + 250 <= end) {
+		now += 250;
+		c.tick();
+	}
+	now = end;
+	c.tick();
+}
+
+const word = (f: KeyFace): string | undefined => f.band?.word;
+const footer = (f: KeyFace): string | undefined => f.footer?.text;
+const slotWords = (c: DeckController, n = 10): Array<string | undefined> => Array.from({ length: n }, (_, i) => word(c.face(slot(i))));
+const slotTitles = (c: DeckController, n = 10): Array<string | undefined> => Array.from({ length: n }, (_, i) => c.face(slot(i)).lines?.bottom);
+
+beforeEach(() => {
+	now = T0;
+});
+
+// ---- home -----------------------------------------------------------------------------------
+
+describe("home", () => {
+	it("home shows threads in slots by attention order", () => {
+		const c = make([row("idle", "IDLE"), row("work", "WORKING"), row("done", "DONE"), row("fail", "FAILED"), row("appr", "APPROVE")]);
+		expect(slotWords(c, 6)).toEqual(["APPROVE", "FAILED", "DONE", "WORKING", "IDLE", undefined]);
+		expect(slotTitles(c, 5)).toEqual(["appr", "fail", "done", "work", "idle"]);
+		expect(c.face(slot(5))).toEqual(BLANK);
+	});
+
+	it("footers show the time in state with formatAge", () => {
+		const c = make([row("w", "WORKING", { min: 3 })]);
+		expect(footer(c.face(slot(0)))).toBe("3m");
+		advance(c, 60_000);
+		expect(footer(c.face(slot(0)))).toBe("4m");
+	});
+
+	it("positions 10-14 are blank", () => {
+		const c = make([row("a", "APPROVE")]);
+		for (const p of [10, 11, 12, 13, 14]) expect(c.face(slot(p))).toEqual(BLANK);
+	});
+
+	it("10 threads fill all ten slots without MORE", () => {
+		const rows = Array.from({ length: 10 }, (_, i) => row(`t${i}`, "IDLE", { min: i + 1 }));
+		const c = make(rows);
+		expect(slotTitles(c)).toEqual(rows.map((r) => r.id));
+	});
+
+	it("10th slot shows MORE with page 1/2 when there are 11", () => {
+		const rows = Array.from({ length: 11 }, (_, i) => row(`t${i}`, "IDLE", { min: i + 1 }));
+		const c = make(rows);
+		const more = c.face(slot(9));
+		expect(word(more)).toBe("MORE");
+		expect(footer(more)).toBe("page 1/2");
+		expect(slotTitles(c, 9)).toEqual(rows.slice(0, 9).map((r) => r.id));
+	});
+
+	it("MORE press pages and wraps", () => {
+		const rows = Array.from({ length: 11 }, (_, i) => row(`t${i}`, "IDLE", { min: i + 1 }));
+		const c = make(rows);
+		expect(c.press(slot(9))).toEqual([]);
+		expect(footer(c.face(slot(9)))).toBe("page 2/2");
+		expect(slotTitles(c, 2)).toEqual(["t9", "t10"]);
+		expect(c.face(slot(2))).toEqual(BLANK);
+		c.press(slot(9));
+		expect(footer(c.face(slot(9)))).toBe("page 1/2");
+		expect(c.face(slot(0)).lines?.bottom).toBe("t0");
+	});
+
+	it("page resets to 1 when the list shrinks below it", () => {
+		const rows = Array.from({ length: 11 }, (_, i) => row(`t${i}`, "IDLE", { min: i + 1 }));
+		const c = make(rows);
+		c.press(slot(9));
+		c.setShell(shell(rows.slice(0, 5)));
+		expect(slotTitles(c, 5)).toEqual(["t0", "t1", "t2", "t3", "t4"]);
+		c.setShell(shell(rows));
+		expect(footer(c.face(slot(9)))).toBe("page 1/2");
+	});
+
+	it("keys keep their slot while their bucket is unchanged (sticky on setShell)", () => {
+		const c = make([row("a", "WORKING", { min: 5 }), row("b", "WORKING", { min: 3 })]);
+		expect(slotTitles(c, 2)).toEqual(["b", "a"]);
+		// "a" restarts (now newest start): order flips, but both stay WORKING, so keys don't move.
+		c.setShell(shell([row("a", "WORKING", { min: 1 }), row("b", "WORKING", { min: 3 })]));
+		expect(slotTitles(c, 2)).toEqual(["b", "a"]);
+	});
+
+	it("a blank slot press does nothing", () => {
+		const c = make([row("a", "IDLE")]);
+		expect(c.press(slot(4))).toEqual([]);
+	});
+
+	it("slot press opens the thread, selects it and moves the Next cursor to it", () => {
+		const c = make([row("a1", "APPROVE", { min: 9 }), row("a2", "APPROVE", { min: 5 }), row("a3", "APPROVE", { min: 1 })]);
+		expect(footer(c.face(NEXT_ALL))).toBe("alpha");
+		expect(c.press(slot(1))).toEqual([{ type: "open", threadId: "a2" }]);
+		expect(c.face(slot(1)).border).toBe("#E6E9EF");
+		expect(c.face(slot(0)).border).not.toBe("#E6E9EF");
+		// Next continues after a2.
+		expect(c.press(NEXT_ALL)).toEqual([{ type: "open", threadId: "a3" }]);
+	});
+
+	it("selection is cleared when the selected thread disappears", () => {
+		const c = make([row("a", "IDLE"), row("b", "IDLE", { min: 2 })]);
+		c.press(slot(0));
+		c.setShell(shell([row("b", "IDLE", { min: 2 })]));
+		c.press(PROMPTS);
+		expect(c.face(slot(9)).lines?.top).toBe("nobody");
+	});
+
+	it("DONE check draws in for 450 ms when a visible thread first enters DONE", () => {
+		const c = make([row("x", "WORKING")]);
+		expect(c.face(slot(0)).anim).toBe("ripple");
+		c.setShell(shell([row("x", "DONE")]));
+		expect(c.face(slot(0)).anim).toBe("drawIn");
+		advance(c, 250);
+		expect(c.face(slot(0)).anim).toBe("drawIn");
+		advance(c, 250);
+		expect(c.face(slot(0)).anim).toBeNull();
+	});
+
+	it("threads already DONE at the first snapshot don't draw in", () => {
+		const c = make([row("x", "DONE")]);
+		expect(c.face(slot(0)).anim).toBeNull();
+	});
+
+	it("blink setting off removes blink anim", () => {
+		const on = make([row("a", "APPROVE")]);
+		expect(on.face(slot(0)).anim).toBe("blink");
+		const off = make([row("a", "APPROVE")], { settings: { blink: false } });
+		expect(off.face(slot(0)).anim).toBeNull();
+	});
+
+	it("animate-working setting off removes the ripple", () => {
+		const c = make([row("w", "WORKING")], { settings: { animateWorking: false } });
+		expect(c.face(slot(0)).anim).toBeNull();
+	});
+
+	it("hidden (settled) threads stay off the slots", () => {
+		const c = make([row("s", "IDLE", { extra: { settledAt: ago(1), settledOverride: "settled" } }), row("v", "IDLE")]);
+		expect(slotTitles(c, 2)).toEqual(["v", undefined]);
+	});
+
+	it("replaying approval.jsonl makes the thread's slot blink and NEXT point at it (fixture rows until the recording exists)", () => {
+		// approval.jsonl is recorded in the live session with Carlo; until then the shell is built from the
+		// recorded initial.jsonl row turned into an unsettled APPROVE thread (command request, listed lineage).
+		const base = threadRow();
+		const approval = threadRow({
+			id: "import:claudeAgent:approval",
+			title: "Run the build",
+			projectId: base.projectId,
+			status: "running",
+			activeRunId: "run-1",
+			settledAt: null,
+			settledOverride: null,
+			snoozedUntil: null,
+			archivedAt: null,
+			deletedAt: null,
+			pendingRuntimeRequest: { id: "req-1", kind: "command", createdAt: ago(2), blocking: true },
+			lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: "import:claudeAgent:approval" },
+		});
+		const settledIdle = threadRow({ id: "import:claudeAgent:old", settledAt: ago(60), settledOverride: "settled" });
+		const c = new DeckController({ now: () => now, refuseWorking: false });
+		c.setSettings(parseGlobal({}));
+		c.setStatus(LIVE_STATUS);
+		c.setShell({
+			threads: new Map([approval, settledIdle].map((t) => [t.id, t])),
+			projects: new Map([[base.projectId, { id: base.projectId, title: "herdr-deck" }]]),
+			lastSequence: 9355,
+			hasSnapshot: true,
+		});
+		const f = c.face(slot(0));
+		expect(word(f)).toBe("APPROVE");
+		expect(f.anim).toBe("blink");
+		expect(c.face(slot(1))).toEqual(BLANK);
+		expect(word(c.face(NEXT_ALL))).toBe("NEXT");
+		expect(footer(c.face(NEXT_ALL))).toBe("herdr-d…");
+		expect(c.press(NEXT_APPROVALS)).toEqual([{ type: "open", threadId: "import:claudeAgent:approval" }]);
+	});
+});
+
+// ---- projects -------------------------------------------------------------------------------
+
+describe("projects", () => {
+	const rows = () => [
+		row("a1", "IDLE", { project: "p1", min: 1 }),
+		row("a2", "IDLE", { project: "p1", min: 2 }),
+		row("b1", "APPROVE", { project: "p2", min: 30 }),
+		row("b2", "WORKING", { project: "p2", min: 4 }),
+	];
+
+	it("Projects key footer shows the project count on home", () => {
+		const c = make(rows());
+		expect(word(c.face(PROJECTS_KEY))).toBe("PROJECTS");
+		expect(footer(c.face(PROJECTS_KEY))).toBe("2");
+	});
+
+	it("projects are ordered by their most urgent thread", () => {
+		const c = make(rows());
+		c.press(PROJECTS_KEY);
+		expect(c.face(slot(0)).lines?.top).toBe("beta");
+		expect(word(c.face(slot(0)))).toBe("APPROVE");
+		expect(c.face(slot(0)).lines?.bottom).toBe("2 threads");
+		expect(c.face(slot(1)).lines?.top).toBe("alpha");
+		expect(c.face(slot(2))).toEqual(BLANK);
+	});
+
+	it("Projects → list → tap filters → ALL clears", () => {
+		const c = make(rows());
+		expect(c.press(PROJECTS_KEY)).toEqual([]);
+		expect(word(c.face(PROJECTS_KEY))).toBe("BACK");
+		expect(footer(c.face(PROJECTS_KEY))).toBe("home");
+		expect(c.press(slot(1))).toEqual([]); // alpha
+		expect(word(c.face(PROJECTS_KEY))).toBe("ALL");
+		expect(footer(c.face(PROJECTS_KEY))).toBe("alpha");
+		expect(slotTitles(c, 3)).toEqual(["a1", "a2", undefined]);
+		c.press(PROJECTS_KEY);
+		expect(word(c.face(PROJECTS_KEY))).toBe("PROJECTS");
+		expect(slotTitles(c, 5)).toEqual(["b1", "b2", "a1", "a2", undefined]);
+	});
+
+	it("ALL footer is the filter name cut to 8", () => {
+		const c = make([row("x", "IDLE", { project: "p9" })]);
+		c.setShell({ ...shell([row("x", "IDLE", { project: "p9" })]), projects: new Map([["p9", { id: "p9", title: "a-very-long-name" }]]) });
+		c.press(PROJECTS_KEY);
+		c.press(slot(0));
+		expect(footer(c.face(PROJECTS_KEY))).toBe("a-very-…");
+	});
+
+	it("BACK returns home keeping the filter", () => {
+		const c = make(rows());
+		c.press(PROJECTS_KEY);
+		c.press(PROJECTS_KEY); // BACK, no filter set
+		expect(word(c.face(PROJECTS_KEY))).toBe("PROJECTS");
+		expect(slotTitles(c, 4)).toEqual(["b1", "b2", "a1", "a2"]);
+		// With a filter on, leaving another page via its BACK keeps it.
+		c.press(PROJECTS_KEY);
+		c.press(slot(1)); // alpha
+		c.press(PROMPTS);
+		expect(word(c.face(PROMPTS))).toBe("BACK");
+		c.press(PROMPTS);
+		expect(word(c.face(PROJECTS_KEY))).toBe("ALL");
+		expect(slotTitles(c, 3)).toEqual(["a1", "a2", undefined]);
+	});
+
+	it("a blank project key press does nothing", () => {
+		const c = make(rows());
+		c.press(PROJECTS_KEY);
+		expect(c.press(slot(5))).toEqual([]);
+		expect(word(c.face(PROJECTS_KEY))).toBe("BACK");
+	});
+
+	it("the project filter applies to slots only, not NEXT or LIVE", () => {
+		const c = make(rows());
+		c.press(PROJECTS_KEY);
+		c.press(slot(1)); // alpha: no one waiting there
+		expect(word(c.face(NEXT_ALL))).toBe("NEXT");
+		expect(footer(c.face(NEXT_ALL))).toBe("beta");
+		expect(c.face(LIVE).counts?.lines).toEqual(["1 waiting", "0 done", "1 working"]);
+		expect(c.press(NEXT_ALL)).toEqual([{ type: "open", threadId: "b1" }]);
+	});
+
+	it("the filter drops when its project has no shown threads left", () => {
+		const c = make(rows());
+		c.press(PROJECTS_KEY);
+		c.press(slot(1)); // alpha
+		c.setShell(shell(rows().filter((r) => r.projectId !== "p1")));
+		expect(word(c.face(PROJECTS_KEY))).toBe("PROJECTS");
+		expect(slotTitles(c, 2)).toEqual(["b1", "b2"]);
+	});
+});
+
+// ---- prompts --------------------------------------------------------------------------------
+
+describe("prompts", () => {
+	const PROMPT_TEXT = ["continue", "", "run the tests", "commit", "explain", "summarise", "fix lint", "  ", "push", "rebase", "review", "eleven"].join("\n");
+	const opts = { settings: { prompts: PROMPT_TEXT } };
+
+	it("Prompts key footer is empty on home and home on the page", () => {
+		const c = make([row("i", "IDLE")], opts);
+		expect(word(c.face(PROMPTS))).toBe("PROMPTS");
+		expect(footer(c.face(PROMPTS))).toBe("");
+		c.press(PROMPTS);
+		expect(word(c.face(PROMPTS))).toBe("BACK");
+		expect(footer(c.face(PROMPTS))).toBe("home");
+		c.press(PROMPTS);
+		expect(word(c.face(PROMPTS))).toBe("PROMPTS");
+	});
+
+	it("Prompts page: 9 prompts + TARGET", () => {
+		const c = make([row("i", "IDLE", { project: "p2" })], opts);
+		c.press(slot(0));
+		c.press(PROMPTS);
+		const texts = Array.from({ length: 9 }, (_, i) => c.face(slot(i)).lines?.top);
+		expect(texts).toEqual(["continue", "run the …", "commit", "explain", "summarise", "fix lint", "push", "rebase", "review"]);
+		expect(word(c.face(slot(0)))).toBe("PROMPT");
+		expect(c.face(slot(0)).lines?.bottom).toBe("to beta");
+		const target = c.face(slot(9));
+		expect(word(target)).toBe("TARGET");
+		expect(target.lines?.top).toBe("beta");
+		expect(target.lines?.bottom).toBe("i");
+	});
+
+	it("fewer prompts leave the rest of the page blank", () => {
+		const c = make([row("i", "IDLE")], { settings: { prompts: "one\ntwo" } });
+		c.press(PROMPTS);
+		expect(word(c.face(slot(1)))).toBe("PROMPT");
+		expect(c.face(slot(2))).toEqual(BLANK);
+		expect(c.press(slot(2))).toEqual([]);
+	});
+
+	it("without a selection prompts show their text and TARGET says nobody / pick one", () => {
+		const c = make([row("i", "IDLE")], opts);
+		c.press(PROMPTS);
+		expect(c.face(slot(0)).lines?.top).toBe("continue");
+		expect(c.face(slot(0)).lines?.bottom).toBe("");
+		expect(c.face(slot(9)).lines).toMatchObject({ top: "nobody", bottom: "pick one" });
+	});
+
+	it("TARGET press returns home", () => {
+		const c = make([row("i", "IDLE")], opts);
+		c.press(PROMPTS);
+		expect(c.press(slot(9))).toEqual([]);
+		expect(word(c.face(PROMPTS))).toBe("PROMPTS");
+	});
+
+	it("prompt press on an idle selected thread → prompt effect mode start, then SENT flash for 1.5 s, then home", () => {
+		const c = make([row("i", "IDLE")], opts);
+		c.press(slot(0));
+		c.press(PROMPTS);
+		const fx = c.press(slot(2));
+		expect(fx).toEqual([{ type: "prompt", threadId: "i", text: "commit", mode: "start" }]);
+		expect(c.commandDone("prompt", slot(2), { ok: true }, "start")).toEqual([]);
+		expect(word(c.face(slot(2)))).toBe("SENT");
+		advance(c, 1250);
+		expect(word(c.face(slot(2)))).toBe("SENT");
+		expect(word(c.face(PROMPTS))).toBe("BACK");
+		advance(c, 250);
+		expect(word(c.face(PROMPTS))).toBe("PROMPTS");
+		expect(word(c.face(slot(2)))).not.toBe("SENT");
+		expect(word(c.face(slot(0)))).toBe("IDLE");
+	});
+
+	it("prompt press on WORKING → mode queue → QUEUED", () => {
+		const c = make([row("w", "WORKING")], opts);
+		c.press(slot(0));
+		c.press(PROMPTS);
+		expect(c.press(slot(0))).toEqual([{ type: "prompt", threadId: "w", text: "continue", mode: "queue" }]);
+		c.commandDone("prompt", slot(0), { ok: true }, "queue");
+		expect(word(c.face(slot(0)))).toBe("QUEUED");
+		advance(c, 1500);
+		expect(word(c.face(PROMPTS))).toBe("PROMPTS");
+	});
+
+	it("prompt press on WORKING with refuseWorking → REFUSED \"working\"", () => {
+		const c = make([row("w", "WORKING")], { ...opts, refuseWorking: true });
+		c.press(slot(0));
+		c.press(PROMPTS);
+		expect(c.press(slot(0))).toEqual([{ type: "alert" }]);
+		expect(word(c.face(slot(0)))).toBe("REFUSED");
+		expect(footer(c.face(slot(0)))).toBe("working");
+	});
+
+	it("prompt press on APPROVE → REFUSED \"approve\" + alert, stays on page", () => {
+		const c = make([row("a", "APPROVE")], opts);
+		c.press(slot(0));
+		c.press(PROMPTS);
+		expect(c.press(slot(0))).toEqual([{ type: "alert" }]);
+		expect(word(c.face(slot(0)))).toBe("REFUSED");
+		expect(footer(c.face(slot(0)))).toBe("approve");
+		advance(c, 1500);
+		expect(word(c.face(PROMPTS))).toBe("BACK");
+		expect(word(c.face(slot(0)))).toBe("PROMPT");
+	});
+
+	it("prompt press on ASK → REFUSED \"ask\"", () => {
+		const c = make([row("q", "ASK")], opts);
+		c.press(slot(0));
+		c.press(PROMPTS);
+		expect(c.press(slot(0))).toEqual([{ type: "alert" }]);
+		expect(footer(c.face(slot(0)))).toBe("ask");
+	});
+
+	it("prompt press with no selection → REFUSED \"pick one\"", () => {
+		const c = make([row("i", "IDLE")], opts);
+		c.press(PROMPTS);
+		expect(c.press(slot(0))).toEqual([{ type: "alert" }]);
+		expect(word(c.face(slot(0)))).toBe("REFUSED");
+		expect(footer(c.face(slot(0)))).toBe("pick one");
+	});
+
+	it("prompt press while stale → REFUSED \"offline\"", () => {
+		const c = make([row("i", "IDLE")], opts);
+		c.press(slot(0));
+		c.press(PROMPTS);
+		c.setStatus({ kind: "stale" });
+		expect(c.press(slot(0))).toEqual([{ type: "alert" }]);
+		expect(footer(c.face(slot(0)))).toBe("offline");
+	});
+
+	it("prompt guard reads the freshest row at press time", () => {
+		const c = make([row("i", "IDLE")], opts);
+		c.press(slot(0));
+		c.press(PROMPTS);
+		c.setShell(shell([row("i", "APPROVE")]));
+		expect(c.press(slot(0))).toEqual([{ type: "alert" }]);
+		expect(footer(c.face(slot(0)))).toBe("approve");
+	});
+
+	it("a prompt result arriving after leaving the page doesn't flash a slot or change the page", () => {
+		const c = make([row("i", "IDLE")], opts);
+		c.press(slot(0));
+		c.press(PROMPTS);
+		c.press(slot(0));
+		c.press(PROMPTS); // BACK
+		c.press(PROJECTS_KEY); // project list
+		expect(c.commandDone("prompt", slot(0), { ok: true }, "start")).toEqual([]);
+		expect(c.face(slot(0)).lines?.top).toBe("alpha");
+		advance(c, 1500);
+		expect(word(c.face(PROJECTS_KEY))).toBe("BACK");
+		expect(c.commandDone("prompt", slot(0), { ok: false, error: "x" }, "start")).toEqual([{ type: "alert" }]);
+		expect(c.face(slot(0)).lines?.top).toBe("alpha");
+	});
+
+	it("a failed prompt command → REFUSED + alert, stays on the page", () => {
+		const c = make([row("i", "IDLE")], opts);
+		c.press(slot(0));
+		c.press(PROMPTS);
+		c.press(slot(0));
+		expect(c.commandDone("prompt", slot(0), { ok: false, error: "timeout" }, "start")).toEqual([{ type: "alert" }]);
+		expect(word(c.face(slot(0)))).toBe("REFUSED");
+		advance(c, 1500);
+		expect(word(c.face(PROMPTS))).toBe("BACK");
+	});
+});
+
+// ---- stop -----------------------------------------------------------------------------------
+
+describe("stop", () => {
+	it("STOP footer is 2 taps", () => {
+		const c = make([row("w", "WORKING")]);
+		expect(word(c.face(STOP))).toBe("STOP");
+		expect(footer(c.face(STOP))).toBe("2 taps");
+	});
+
+	it("STOP with no selection → REFUSED \"pick one\"", () => {
+		const c = make([row("w", "WORKING")]);
+		expect(c.press(STOP)).toEqual([{ type: "alert" }]);
+		expect(word(c.face(STOP))).toBe("REFUSED");
+		expect(footer(c.face(STOP))).toBe("pick one");
+		advance(c, 1500);
+		expect(word(c.face(STOP))).toBe("STOP");
+	});
+
+	it("STOP arms, bar 1 → 0.67 → 0.33 one second apart, disarms at 3 s", () => {
+		const c = make([row("w", "WORKING", { project: "p2" })]);
+		c.press(slot(0));
+		expect(c.press(STOP)).toEqual([]);
+		let f = c.face(STOP);
+		expect(word(f)).toBe("ARMED");
+		expect(f.bar).toBe(1);
+		expect(footer(f)).toBe("to beta");
+		advance(c, 999);
+		expect(c.face(STOP).bar).toBe(1);
+		advance(c, 1);
+		expect(c.face(STOP).bar).toBe(0.67);
+		advance(c, 1000);
+		expect(c.face(STOP).bar).toBe(0.33);
+		advance(c, 999);
+		expect(c.face(STOP).bar).toBe(0.33);
+		advance(c, 1);
+		f = c.face(STOP);
+		expect(word(f)).toBe("STOP");
+		expect(f.bar).toBeUndefined();
+	});
+
+	it("ARMED footer is cut to 8 characters", () => {
+		const c = make([row("w", "WORKING", { project: "p9" })]);
+		c.setShell({ ...shell([row("w", "WORKING", { project: "p9" })]), projects: new Map([["p9", { id: "p9", title: "herdr-deck" }]]) });
+		c.press(slot(0));
+		c.press(STOP);
+		expect(footer(c.face(STOP))).toBe("to herd…");
+	});
+
+	it("second press within 3 s → stop effect", () => {
+		const c = make([row("w", "WORKING")]);
+		c.press(slot(0));
+		c.press(STOP);
+		advance(c, 2750);
+		expect(c.press(STOP)).toEqual([{ type: "stop", threadId: "w" }]);
+		expect(word(c.face(STOP))).not.toBe("ARMED");
+		expect(c.commandDone("stop", STOP, { ok: true })).toEqual([]);
+		expect(word(c.face(STOP))).toBe("SENT");
+		advance(c, 1500);
+		expect(word(c.face(STOP))).toBe("STOP");
+	});
+
+	it("a press after the window re-arms instead of stopping", () => {
+		const c = make([row("w", "WORKING")]);
+		c.press(slot(0));
+		c.press(STOP);
+		advance(c, 3000);
+		expect(c.press(STOP)).toEqual([]);
+		expect(word(c.face(STOP))).toBe("ARMED");
+	});
+
+	it("stop on an APPROVE thread with an active run is allowed", () => {
+		const c = make([row("a", "APPROVE")]);
+		c.press(slot(0));
+		c.press(STOP);
+		expect(c.press(STOP)).toEqual([{ type: "stop", threadId: "a" }]);
+	});
+
+	it("second press after the thread's state changed → REFUSED \"changed\", no stop effect", () => {
+		const c = make([row("w", "WORKING")]);
+		c.press(slot(0));
+		c.press(STOP);
+		c.setShell(shell([row("w", "APPROVE")]));
+		expect(c.press(STOP)).toEqual([{ type: "alert" }]);
+		expect(word(c.face(STOP))).toBe("REFUSED");
+		expect(footer(c.face(STOP))).toBe("changed");
+	});
+
+	it("second press after the thread is gone → REFUSED \"gone\"", () => {
+		const c = make([row("w", "WORKING"), row("x", "IDLE")]);
+		c.press(slot(0));
+		c.press(STOP);
+		c.setShell(shell([row("x", "IDLE")]));
+		expect(c.press(STOP)).toEqual([{ type: "alert" }]);
+		expect(footer(c.face(STOP))).toBe("gone");
+	});
+
+	it("second press on a thread without a run → REFUSED \"no run\"", () => {
+		const c = make([row("i", "IDLE")]);
+		c.press(slot(0));
+		c.press(STOP);
+		expect(c.press(STOP)).toEqual([{ type: "alert" }]);
+		expect(footer(c.face(STOP))).toBe("no run");
+	});
+
+	it("selection change disarms", () => {
+		const c = make([row("w", "WORKING"), row("v", "WORKING", { min: 5 })]);
+		c.press(slot(0));
+		c.press(STOP);
+		expect(word(c.face(STOP))).toBe("ARMED");
+		c.press(slot(1));
+		expect(word(c.face(STOP))).toBe("STOP");
+		expect(c.press(STOP)).toEqual([]);
+		expect(word(c.face(STOP))).toBe("ARMED");
+	});
+
+	it("reselecting the same thread keeps it armed", () => {
+		const c = make([row("w", "WORKING")]);
+		c.press(slot(0));
+		c.press(STOP);
+		c.press(slot(0));
+		expect(word(c.face(STOP))).toBe("ARMED");
+	});
+
+	it("a failed stop command → REFUSED + alert", () => {
+		const c = make([row("w", "WORKING")]);
+		c.press(slot(0));
+		c.press(STOP);
+		c.press(STOP);
+		expect(c.commandDone("stop", STOP, { ok: false, error: "nope" })).toEqual([{ type: "alert" }]);
+		expect(word(c.face(STOP))).toBe("REFUSED");
+	});
+});
+
+// ---- next -----------------------------------------------------------------------------------
+
+describe("next", () => {
+	it("NEXT footer names the project a press would open", () => {
+		const c = make([row("d", "DONE", { project: "p3" }), row("w", "WORKING")]);
+		expect(word(c.face(NEXT_ALL))).toBe("NEXT");
+		expect(footer(c.face(NEXT_ALL))).toBe("gamma");
+	});
+
+	it("Next press opens, selects, and repeat presses cycle", () => {
+		const c = make([row("a", "APPROVE", { min: 9 }), row("f", "FAILED"), row("d", "DONE")]);
+		expect(c.press(NEXT_ALL)).toEqual([{ type: "open", threadId: "a" }]);
+		expect(c.face(slot(0)).border).toBe("#E6E9EF");
+		advance(c, 1000);
+		expect(c.press(NEXT_ALL)).toEqual([{ type: "open", threadId: "f" }]);
+		advance(c, 1000);
+		expect(c.press(NEXT_ALL)).toEqual([{ type: "open", threadId: "d" }]);
+		advance(c, 1000);
+		expect(c.press(NEXT_ALL)).toEqual([{ type: "open", threadId: "a" }]);
+	});
+
+	it("Next press returns home", () => {
+		const c = make([row("a", "APPROVE")]);
+		c.press(PROJECTS_KEY);
+		c.press(NEXT_ALL);
+		expect(word(c.face(PROJECTS_KEY))).toBe("PROJECTS");
+	});
+
+	it("Next opens a subagent's root thread but selects the subagent", () => {
+		const sub = row("thread:subagent:1", "APPROVE", {
+			extra: { lineage: { parentThreadId: "root", relationshipToParent: "subagent", rootThreadId: "root" } },
+		});
+		const c = make([row("root", "WORKING"), sub]);
+		expect(slotTitles(c, 2)).toEqual(["root", undefined]);
+		expect(c.press(NEXT_ALL)).toEqual([{ type: "open", threadId: "root" }]);
+		c.press(STOP);
+		expect(c.press(STOP)).toEqual([{ type: "stop", threadId: "thread:subagent:1" }]);
+	});
+
+	it("NEXT shows CLEAR with \"nobody\" and bounces once when the queue empties", () => {
+		const c = make([row("a", "APPROVE")]);
+		expect(word(c.face(NEXT_ALL))).toBe("NEXT");
+		c.setShell(shell([row("a", "IDLE")]));
+		let f = c.face(NEXT_ALL);
+		expect(word(f)).toBe("CLEAR");
+		expect(footer(f)).toBe("nobody");
+		expect(f.anim).toBe("bounce");
+		advance(c, 250);
+		expect(c.face(NEXT_ALL).anim).toBe("bounce");
+		advance(c, 250);
+		expect(c.face(NEXT_ALL).anim).toBeNull();
+		c.setShell(shell([row("a", "IDLE", { min: 2 })]));
+		f = c.face(NEXT_ALL);
+		expect(word(f)).toBe("CLEAR");
+		expect(f.anim).toBeNull();
+	});
+
+	it("CLEAR doesn't bounce when the deck starts empty", () => {
+		const c = make([row("i", "IDLE")]);
+		expect(c.face(NEXT_ALL).anim).toBeNull();
+		expect(c.press(NEXT_ALL)).toEqual([]);
+	});
+
+	it("NEXT with scope approvals ignores DONE", () => {
+		const c = make([row("d", "DONE")]);
+		expect(word(c.face(NEXT_APPROVALS))).toBe("CLEAR");
+		expect(c.press(NEXT_APPROVALS)).toEqual([]);
+		expect(word(c.face(NEXT_ALL))).toBe("NEXT");
+	});
+
+	it("bounce is per scope", () => {
+		const c = make([row("d", "DONE"), row("a", "APPROVE")]);
+		c.setShell(shell([row("d", "DONE"), row("a", "IDLE")]));
+		expect(c.face(NEXT_APPROVALS).anim).toBe("bounce");
+		expect(word(c.face(NEXT_ALL))).toBe("NEXT");
+		expect(c.face(NEXT_ALL).anim).toBeNull();
+	});
+});
+
+// ---- live -----------------------------------------------------------------------------------
+
+describe("live", () => {
+	it("Live shows counts over counted threads", () => {
+		const c = make([row("a", "APPROVE"), row("f", "FAILED"), row("d", "DONE"), row("w", "WORKING"), row("i", "IDLE")]);
+		const f = c.face(LIVE);
+		expect(word(f)).toBe("LIVE");
+		expect(f.counts?.lines).toEqual(["2 waiting", "1 done", "1 working"]);
+	});
+
+	it("a Live press opens the app", () => {
+		const c = make([row("a", "APPROVE")]);
+		expect(c.press(LIVE)).toEqual([{ type: "openApp" }]);
+	});
+});
+
+// ---- connection states ----------------------------------------------------------------------
+
+describe("connection states", () => {
+	it("offline: every slot OFFLINE, press → openApp", () => {
+		const c = make([row("a", "APPROVE")], { status: { kind: "offline" } });
+		expect(slotWords(c)).toEqual(Array(10).fill("OFFLINE"));
+		expect(c.press(slot(0))).toEqual([{ type: "openApp" }]);
+		expect(c.press(slot(7))).toEqual([{ type: "openApp" }]);
+		expect(word(c.face(LIVE))).toBe("OFFLINE");
+		expect(c.press(LIVE)).toEqual([{ type: "openApp" }]);
+	});
+
+	it("offline: Next, Projects, Stop and Prompts are dimmed and a press alerts", () => {
+		const c = make([row("a", "APPROVE")], { status: { kind: "offline" } });
+		for (const t of [NEXT_ALL, PROJECTS_KEY, STOP, PROMPTS]) {
+			expect(c.face(t).band?.opacity).toBe(0.55);
+			expect(c.press(t)).toEqual([{ type: "alert" }]);
+		}
+		expect(word(c.face(NEXT_ALL))).toBe("NEXT");
+		expect(word(c.face(PROJECTS_KEY))).toBe("PROJECTS");
+	});
+
+	it("going offline on another page shows OFFLINE on the slots", () => {
+		const c = make([row("a", "APPROVE")]);
+		c.press(PROMPTS);
+		c.setStatus({ kind: "offline" });
+		expect(word(c.face(slot(0)))).toBe("OFFLINE");
+	});
+
+	it("update: slots UPDATE \"needs 2\"", () => {
+		const c = make([row("a", "APPROVE")], { status: { kind: "update", needs: "2" } });
+		const f = c.face(slot(3));
+		expect(word(f)).toBe("UPDATE");
+		expect(footer(f)).toBe("needs 2");
+		expect(c.press(slot(3))).toEqual([{ type: "openApp" }]);
+	});
+
+	it("signin: press → retrySignIn", () => {
+		const c = make([row("a", "APPROVE")], { status: { kind: "signin" } });
+		expect(word(c.face(slot(0)))).toBe("SIGN IN");
+		expect(footer(c.face(slot(0)))).toBe("settings");
+		expect(c.press(slot(0))).toEqual([{ type: "retrySignIn" }]);
+	});
+
+	it("live with zero shown threads: slot 0 T3, others blank", () => {
+		const c = make([row("s", "IDLE", { extra: { settledAt: ago(1), settledOverride: "settled" } })]);
+		expect(word(c.face(slot(0)))).toBe("T3");
+		for (let p = 1; p < 10; p++) expect(c.face(slot(p))).toEqual(BLANK);
+		expect(c.press(slot(0))).toEqual([{ type: "openApp" }]);
+		expect(c.press(slot(1))).toEqual([]);
+	});
+
+	it("connecting on first start: slots blank", () => {
+		const c = new DeckController({ now: () => now, refuseWorking: false });
+		expect(c.face(slot(0))).toEqual(BLANK);
+		c.setSettings(settings());
+		c.setStatus({ kind: "connecting" });
+		for (let p = 0; p < 10; p++) expect(c.face(slot(p))).toEqual(BLANK);
+		expect(c.press(slot(0))).toEqual([]);
+		const live = c.face(LIVE);
+		expect(word(live)).toBe("LIVE");
+		expect(live.counts).toBeUndefined();
+	});
+
+	it("live before the first snapshot: slots blank", () => {
+		const c = new DeckController({ now: () => now, refuseWorking: false });
+		c.setStatus(LIVE_STATUS);
+		expect(c.face(slot(0))).toEqual(BLANK);
+	});
+
+	it("stale: footers frozen, ripple off, Live STALE", () => {
+		const c = make([row("w", "WORKING", { min: 3 })]);
+		expect(c.face(slot(0)).anim).toBe("ripple");
+		c.setStatus({ kind: "stale" });
+		advance(c, 120_000);
+		const f = c.face(slot(0));
+		expect(footer(f)).toBe("3m");
+		expect(f.anim).toBeNull();
+		expect(word(f)).toBe("WORKING");
+		const live = c.face(LIVE);
+		expect(word(live)).toBe("STALE");
+		expect(live.counts?.lines).toEqual(["0 waiting", "0 done", "1 working"]);
+		c.setStatus(LIVE_STATUS);
+		expect(footer(c.face(slot(0)))).toBe("5m");
+		expect(c.face(slot(0)).anim).toBe("ripple");
+	});
+
+	it("reconnecting after a drop keeps the last content with frozen footers", () => {
+		const c = make([row("w", "WORKING", { min: 3 })]);
+		c.setStatus({ kind: "connecting" });
+		advance(c, 120_000);
+		const f = c.face(slot(0));
+		expect(word(f)).toBe("WORKING");
+		expect(footer(f)).toBe("3m");
+		expect(c.face(LIVE).counts?.lines).toEqual(["0 waiting", "0 done", "1 working"]);
+		expect(c.press(slot(0))).toEqual([{ type: "open", threadId: "w" }]);
+	});
+});
+
+// ---- change notifications -------------------------------------------------------------------
+
+describe("onChange", () => {
+	it("fires on input changes and presses, and stops after unsubscribe", () => {
+		const c = make([row("a", "APPROVE")]);
+		let n = 0;
+		const off = c.onChange(() => n++);
+		c.setShell(shell([row("a", "IDLE")]));
+		c.press(PROJECTS_KEY);
+		expect(n).toBe(2);
+		off();
+		c.press(PROJECTS_KEY);
+		expect(n).toBe(2);
+	});
+
+	it("tick fires when a footer second may have changed or a transient ends, not otherwise", () => {
+		const c = make([row("w", "WORKING")]);
+		let n = 0;
+		c.onChange(() => n++);
+		now += 100;
+		c.tick();
+		const afterFirst = n;
+		now += 100;
+		c.tick();
+		expect(n).toBe(afterFirst);
+		now += 1000;
+		c.tick();
+		expect(n).toBe(afterFirst + 1);
+	});
+});

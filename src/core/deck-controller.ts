@@ -1,0 +1,395 @@
+import type { CommandResult, ConnectionStatus } from "../backend/backend.js";
+import { type GlobalSettings, parseGlobal, promptList } from "../settings.js";
+import type { KeyFace } from "../render/face.js";
+import { type DeckView, type Flash, type Scope, inactive, keyOf, viewFace } from "./deck-faces.js";
+import { deriveAll } from "./derive.js";
+import { cut } from "./format.js";
+import { type ArmedStop, type Refusal, canPrompt, canStop } from "./guards.js";
+import { type NextCursor, nextQueue, pickNext } from "./next.js";
+import { orderThreads } from "./order.js";
+import { projectKeys } from "./projects.js";
+import { emptyShell, type ShellState } from "./shell-store.js";
+import { assignSlots, type SlotLayout } from "./slots.js";
+import type { DeckState, DerivedThread } from "./types.js";
+
+export type KeyTarget =
+	| { kind: "slot"; position: number }
+	| { kind: "next"; scope: "approvals" | "all" }
+	| { kind: "projects" }
+	| { kind: "stop" }
+	| { kind: "prompts" }
+	| { kind: "live" };
+
+export type Effect =
+	| { type: "open"; threadId: string }
+	| { type: "openApp" }
+	| { type: "stop"; threadId: string }
+	| { type: "prompt"; threadId: string; text: string; mode: "start" | "queue" }
+	| { type: "retrySignIn" }
+	| { type: "alert" };
+
+export const FLASH_MS = 1500;
+export const ARM_MS = 3000;
+export const ONE_SHOT_MS = 450;
+const SLOT_KEYS = 10;
+const TARGET_POSITION = 9;
+const SCOPES: readonly Scope[] = ["approvals", "all"];
+const alert = (): Effect[] => [{ type: "alert" }];
+
+const REFUSAL_FOOTER: Record<Exclude<Refusal, "pending">, string> = {
+	"pick-one": "pick one",
+	gone: "gone",
+	changed: "changed",
+	"no-run": "no run",
+	offline: "offline",
+	working: "working",
+};
+
+/**
+ * The deck's UI state machine. Pure apart from the injected clock: inputs are the shell, the
+ * connection status, settings and presses; outputs are one KeyFace per target and press effects.
+ */
+export class DeckController {
+	readonly #now: () => number;
+	readonly #refuseWorking: boolean;
+	readonly #subs = new Set<() => void>();
+
+	#shell: ShellState = emptyShell;
+	#status: ConnectionStatus = { kind: "connecting" };
+	#settings: GlobalSettings = parseGlobal({});
+	#hadLive = false;
+	#frozenAt: number | null = null;
+
+	#all: DerivedThread[] = [];
+	#byId = new Map<string, DerivedThread>();
+	#shown: DerivedThread[] = [];
+	#layout: SlotLayout = { assignment: new Map(), page: 0, pageCount: 1, showMore: false };
+
+	#mode: DeckView["mode"] = "home";
+	#filter: string | null = null;
+	#page = 0;
+	#selected: string | null = null;
+	#cursor: NextCursor = { lastId: null, lastIndex: 0, at: 0 };
+	#armed: (ArmedStop & { project: string; step: 1 | 0.67 | 0.33 }) | null = null;
+	#flashes = new Map<string, Flash>();
+	#inflight = new Map<string, string>();
+	#drawIn = new Map<string, number>();
+	#bounce = new Map<Scope, number>();
+	#prevState = new Map<string, DeckState>();
+	#queueFull = new Map<Scope, boolean>();
+	#lastSecond: number;
+
+	constructor(opts: { now: () => number; refuseWorking: boolean }) {
+		this.#now = opts.now;
+		this.#refuseWorking = opts.refuseWorking;
+		this.#lastSecond = Math.floor(opts.now() / 1000);
+	}
+
+	// ---- inputs --------------------------------------------------------------------------------
+
+	setShell(s: ShellState): void {
+		this.#shell = s;
+		this.#recompute();
+		this.#emit();
+	}
+
+	setStatus(s: ConnectionStatus): void {
+		if (s.kind === "live") this.#hadLive = true;
+		const freeze = s.kind === "stale" || (s.kind === "connecting" && this.#hadLive);
+		if (!freeze) this.#frozenAt = null;
+		else if (this.#frozenAt === null) this.#frozenAt = this.#now();
+		this.#status = s;
+		this.#emit();
+	}
+
+	setSettings(g: GlobalSettings): void {
+		this.#settings = g;
+		this.#recompute();
+		this.#emit();
+	}
+
+	onChange(fn: () => void): () => void {
+		this.#subs.add(fn);
+		return () => {
+			this.#subs.delete(fn);
+		};
+	}
+
+	// ---- outputs -------------------------------------------------------------------------------
+
+	face(t: KeyTarget): KeyFace {
+		return viewFace(this.#view(), t);
+	}
+
+	press(t: KeyTarget): Effect[] {
+		const fx = this.#press(t);
+		this.#emit();
+		return fx;
+	}
+
+	commandDone(kind: "stop" | "prompt", target: KeyTarget, result: CommandResult, mode?: "start" | "queue"): Effect[] {
+		const key = keyOf(target);
+		const project = this.#inflight.get(key) ?? "";
+		this.#inflight.delete(key);
+		// A prompt result that lands after leaving the prompts page has no key left to flash on.
+		const onKey = kind === "stop" || this.#mode === "prompts";
+		if (onKey) {
+			if (result.ok) this.#flash(key, kind === "prompt" && mode === "queue" ? "QUEUED" : "SENT", cut(project, 8), kind === "prompt");
+			else this.#flash(key, "REFUSED", "failed", false);
+			this.#emit();
+		}
+		return result.ok ? [] : alert();
+	}
+
+	/** Called every 250 ms: ARMED steps, flash expiry, one-shots, and once a second for age footers. */
+	tick(): void {
+		const now = this.#now();
+		let changed = false;
+
+		if (this.#armed) {
+			if (now - this.#armed.armedAt >= ARM_MS) {
+				this.#armed = null;
+				changed = true;
+			} else {
+				const step = armStep(this.#armed.armedAt, now);
+				if (step !== this.#armed.step) {
+					this.#armed.step = step;
+					changed = true;
+				}
+			}
+		}
+		for (const [key, f] of this.#flashes) {
+			if (now < f.until) continue;
+			this.#flashes.delete(key);
+			if (f.home && this.#mode === "prompts") this.#setMode("home");
+			changed = true;
+		}
+		for (const m of [this.#drawIn, this.#bounce] as Map<unknown, number>[]) {
+			for (const [k, until] of m) {
+				if (now < until) continue;
+				m.delete(k);
+				changed = true;
+			}
+		}
+
+		const second = Math.floor(now / 1000);
+		if (second !== this.#lastSecond) {
+			this.#lastSecond = second;
+			// Snooze ends, usage limits lift and the Next cursor resets with time.
+			this.#recompute();
+			changed = true;
+		}
+		if (changed) this.#emit();
+	}
+
+	// ---- state ---------------------------------------------------------------------------------
+
+	#recompute(): void {
+		const now = this.#now();
+		this.#all = deriveAll(this.#shell, now, this.#settings);
+		this.#byId = new Map(this.#all.map((t) => [t.id, t]));
+		if (this.#selected !== null && !this.#byId.has(this.#selected)) this.#selected = null;
+
+		this.#shown = orderThreads(this.#all.filter((t) => t.shown));
+		let prevAssignment = this.#layout.assignment;
+		if (this.#filter !== null && !this.#shown.some((t) => t.projectId === this.#filter)) {
+			// The filtered project has nothing left to show: drop the filter rather than strand an empty board.
+			this.#filter = null;
+			this.#page = 0;
+			prevAssignment = new Map();
+		}
+		const home = this.#filter === null ? this.#shown : this.#shown.filter((t) => t.projectId === this.#filter);
+		this.#layout = assignSlots(prevAssignment, home, this.#page);
+		this.#page = this.#layout.page;
+
+		const visible = new Set(this.#mode === "home" ? [...this.#layout.assignment.values()].map((e) => e.threadId) : []);
+		for (const t of this.#all) {
+			const prev = this.#prevState.get(t.id);
+			if (prev !== undefined && prev !== "DONE" && t.state === "DONE" && visible.has(t.id)) this.#drawIn.set(t.id, now + ONE_SHOT_MS);
+		}
+		this.#prevState = new Map(this.#all.map((t) => [t.id, t.state]));
+
+		for (const scope of SCOPES) {
+			const full = nextQueue(this.#all, scope).length > 0;
+			if (this.#queueFull.get(scope) === true && !full) this.#bounce.set(scope, now + ONE_SHOT_MS);
+			this.#queueFull.set(scope, full);
+		}
+	}
+
+	#view(): DeckView {
+		const now = this.#now();
+		const filterTitle = this.#filter === null ? null : (this.#shell.projects.get(this.#filter)?.title ?? "");
+		return {
+			now,
+			faceNow: this.#frozenAt ?? now,
+			frozen: this.#frozenAt !== null,
+			status: this.#status,
+			hadLive: this.#hadLive,
+			hasSnapshot: this.#shell.hasSnapshot,
+			settings: this.#settings,
+			all: this.#all,
+			byId: this.#byId,
+			shown: this.#shown,
+			projects: projectKeys(this.#shown),
+			layout: this.#layout,
+			mode: this.#mode,
+			filterTitle,
+			selected: this.#selected === null ? null : (this.#byId.get(this.#selected) ?? null),
+			cursor: this.#cursor,
+			armed: this.#armed && { project: this.#armed.project, bar: armStep(this.#armed.armedAt, now) },
+			flashes: this.#flashes,
+			drawIn: this.#drawIn,
+			bounce: this.#bounce,
+			prompts: promptList(this.#settings),
+		};
+	}
+
+	/** No data to act on: control keys dim and refuse. */
+	#inactive(): boolean {
+		return inactive({ status: this.#status, hadLive: this.#hadLive });
+	}
+
+	#setMode(m: DeckView["mode"]): void {
+		if (m === this.#mode) return;
+		this.#mode = m;
+		this.#page = 0;
+		for (const key of this.#flashes.keys()) if (key.startsWith("slot:")) this.#flashes.delete(key);
+		this.#recompute();
+	}
+
+	/** Filter changes reset the page and return home; the slots refill from key 1 (a new board, nothing to keep still). */
+	#setFilter(projectId: string | null): void {
+		this.#filter = projectId;
+		this.#page = 0;
+		this.#layout = { ...this.#layout, assignment: new Map() };
+		if (this.#mode === "home") this.#recompute();
+		else this.#setMode("home");
+	}
+
+	#select(id: string): void {
+		if (this.#armed && this.#armed.threadId !== id) this.#armed = null;
+		this.#selected = id;
+	}
+
+	#flash(key: string, kind: Flash["kind"], footer: string, home: boolean): void {
+		this.#flashes.set(key, { kind, footer, until: this.#now() + FLASH_MS, home });
+	}
+
+	#refuse(key: string, reason: Refusal, t?: DerivedThread): Effect[] {
+		const footer = reason === "pending" ? (t?.state === "ASK" ? "ask" : "approve") : REFUSAL_FOOTER[reason];
+		this.#flash(key, "REFUSED", footer, false);
+		return alert();
+	}
+
+	#emit(): void {
+		for (const fn of [...this.#subs]) fn();
+	}
+
+	// ---- presses -------------------------------------------------------------------------------
+
+	#press(t: KeyTarget): Effect[] {
+		switch (t.kind) {
+			case "slot":
+				return this.#pressSlot(t.position);
+			case "live":
+				return [{ type: "openApp" }];
+		}
+		if (this.#inactive()) return alert();
+		switch (t.kind) {
+			case "next":
+				return this.#pressNext(t.scope);
+			case "projects":
+				if (this.#mode === "projects") this.#setMode("home");
+				else if (this.#filter !== null) this.#setFilter(null);
+				else this.#setMode("projects");
+				return [];
+			case "prompts":
+				this.#setMode(this.#mode === "prompts" ? "home" : "prompts");
+				return [];
+			case "stop":
+				return this.#pressStop();
+		}
+	}
+
+	#pressSlot(p: number): Effect[] {
+		if (p < 0 || p >= SLOT_KEYS) return [];
+		switch (this.#status.kind) {
+			case "offline":
+			case "update":
+				return [{ type: "openApp" }];
+			case "signin":
+				return [{ type: "retrySignIn" }];
+		}
+		if (this.#inactive() || !this.#shell.hasSnapshot) return [];
+
+		if (this.#mode === "projects") {
+			const pk = projectKeys(this.#shown)[p];
+			if (!pk) return [];
+			this.#setFilter(pk.projectId);
+			return [];
+		}
+		if (this.#mode === "prompts") return this.#pressPrompt(p);
+
+		if (this.#layout.assignment.size === 0) return p === 0 ? [{ type: "openApp" }] : [];
+		if (this.#layout.showMore && p === SLOT_KEYS - 1) {
+			this.#page = (this.#page + 1) % this.#layout.pageCount;
+			this.#recompute();
+			return [];
+		}
+		const entry = this.#layout.assignment.get(p);
+		const thread = entry && this.#byId.get(entry.threadId);
+		if (!thread) return [];
+		this.#select(thread.id);
+		const i = nextQueue(this.#all, "all").findIndex((q) => q.id === thread.id);
+		this.#cursor = { lastId: thread.id, lastIndex: Math.max(0, i), at: this.#now() };
+		return [{ type: "open", threadId: thread.openId }];
+	}
+
+	#pressPrompt(p: number): Effect[] {
+		if (p === TARGET_POSITION) {
+			this.#setMode("home");
+			return [];
+		}
+		const text = promptList(this.#settings)[p];
+		if (text === undefined) return [];
+		const key = `slot:${p}`;
+		const sel = this.#selected === null ? undefined : this.#byId.get(this.#selected);
+		const g = canPrompt(sel, this.#status, this.#refuseWorking);
+		if (!g.ok) return this.#refuse(key, g.reason, sel);
+		if (!sel) return [];
+		this.#inflight.set(key, sel.projectTitle);
+		return [{ type: "prompt", threadId: sel.id, text, mode: g.mode }];
+	}
+
+	#pressNext(scope: Scope): Effect[] {
+		const r = pickNext(nextQueue(this.#all, scope), this.#cursor, this.#now());
+		if (!r.thread) return [];
+		this.#cursor = r.cursor;
+		this.#select(r.thread.id);
+		this.#setMode("home");
+		return [{ type: "open", threadId: r.thread.openId }];
+	}
+
+	#pressStop(): Effect[] {
+		const now = this.#now();
+		const armed = this.#armed;
+		if (armed && now - armed.armedAt < ARM_MS) {
+			this.#armed = null;
+			const current = this.#byId.get(armed.threadId);
+			const g = canStop(armed, current);
+			if (!g.ok) return this.#refuse("stop", g.reason, current);
+			this.#inflight.set("stop", armed.project);
+			return [{ type: "stop", threadId: armed.threadId }];
+		}
+		const sel = this.#selected === null ? undefined : this.#byId.get(this.#selected);
+		if (!sel) return this.#refuse("stop", "pick-one");
+		this.#armed = { threadId: sel.id, state: sel.state, activeRunId: sel.activeRunId, armedAt: now, project: sel.projectTitle, step: 1 };
+		return [];
+	}
+}
+
+/** ARMED bar: 1 for 0–1 s, 0.67 for 1–2 s, 0.33 from 2 s until disarm at 3 s. */
+function armStep(armedAt: number, now: number): 1 | 0.67 | 0.33 {
+	const e = now - armedAt;
+	return e < 1000 ? 1 : e < 2000 ? 0.67 : 0.33;
+}
