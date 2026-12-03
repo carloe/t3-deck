@@ -214,7 +214,9 @@ describe("TokenManager", () => {
 		expect(s.exec).toHaveBeenCalledTimes(1); // no revoke
 		expect(await s.tm.token(O)).toMatchObject({ ok: true, token: SECRET });
 		expect(s.get()).toMatchObject({ issuedToken: SECRET, issuedSessionId: "sess-new", issuedExpiresAt: iso(NOW + 30 * DAY) });
-		expect(s.exec).toHaveBeenCalledTimes(1);
+		await new Promise((r) => setImmediate(r));
+		expect(s.exec).toHaveBeenCalledTimes(2);
+		expect(s.exec).toHaveBeenLastCalledWith("/bin/t3", ["auth", "session", "revoke", "old"], { timeout: 15000 });
 	});
 
 	it("unconfirmed token with no usable old token → {ok:false}, nothing else saved", async () => {

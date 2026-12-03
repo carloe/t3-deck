@@ -27,6 +27,7 @@ export class TokenManager {
 	private lastIssueAt?: number;
 	private lastIssuePath?: string;
 	private generation = 0;
+	private pendingRevoke?: string;
 
 	constructor(private readonly deps: TokenDeps) {}
 
@@ -77,6 +78,7 @@ export class TokenManager {
 				} catch {
 					this.deps.logger.warn("could not save the confirmed T3 session");
 				}
+				this.revokePending(r.session.sessionId);
 				expiresMs = Date.parse(r.session.expiresAt);
 				expiring = !(expiresMs - now > RENEW_WITHIN_MS);
 			}
@@ -148,6 +150,7 @@ export class TokenManager {
 			} catch {
 				return fail("the new token could not be saved");
 			}
+			if (oldSessionId) this.pendingRevoke = oldSessionId;
 			return fail("the new token could not be confirmed yet");
 		}
 
@@ -159,12 +162,23 @@ export class TokenManager {
 		this.deps.logger.info("signed in to T3 Code");
 		const result = this.remember(token, r.session, gen);
 
-		if (oldSessionId && oldSessionId !== r.session.sessionId) {
-			// Fire and forget; the result does not depend on it.
-			void this.deps.exec(t3, ["auth", "session", "revoke", oldSessionId], { timeout: CLI_TIMEOUT_MS }).catch(() => {
-				this.deps.logger.warn(`could not revoke old T3 session ${oldSessionId}`);
-			});
-		}
+		if (oldSessionId && oldSessionId !== r.session.sessionId) this.revoke(oldSessionId);
+		this.revokePending(r.session.sessionId);
 		return result;
+	}
+
+	/** Revoke an old session left over from an unconfirmed issue (never the live one). */
+	private revokePending(liveSessionId: string): void {
+		const id = this.pendingRevoke;
+		this.pendingRevoke = undefined;
+		if (id && id !== liveSessionId) this.revoke(id);
+	}
+
+	/** Fire and forget; the result never depends on it. */
+	private revoke(sessionId: string): void {
+		const t3 = expandHome(this.deps.getSettings().t3Path.trim() || "~/.local/bin/t3");
+		void this.deps.exec(t3, ["auth", "session", "revoke", sessionId], { timeout: CLI_TIMEOUT_MS }).catch(() => {
+			this.deps.logger.warn(`could not revoke old T3 session ${sessionId}`);
+		});
 	}
 }
