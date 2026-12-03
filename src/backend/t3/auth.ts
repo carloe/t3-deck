@@ -24,22 +24,30 @@ type Checked = { kind: "valid"; session: Session } | { kind: "rejected" } | { ki
 export class TokenManager {
 	private inflight?: Promise<TokenResult>;
 	private checked?: { token: string; scopes: string[]; at: number };
-	private lastIssueFailure?: number;
+	private lastIssueAt?: number;
+	private lastIssuePath?: string;
+	private generation = 0;
 
 	constructor(private readonly deps: TokenDeps) {}
 
 	token(origin: string): Promise<TokenResult> {
-		this.inflight ??= this.resolve(origin).finally(() => {
-			this.inflight = undefined;
-		});
+		if (!this.inflight) {
+			const p: Promise<TokenResult> = this.resolve(origin, this.generation).finally(() => {
+				if (this.inflight === p) this.inflight = undefined;
+			});
+			this.inflight = p;
+		}
 		return this.inflight;
 	}
 
 	invalidate(): void {
+		// Work started before this point must not be remembered or joined.
+		this.generation++;
 		this.checked = undefined;
+		this.inflight = undefined;
 	}
 
-	private async resolve(origin: string): Promise<TokenResult> {
+	private async resolve(origin: string, gen: number): Promise<TokenResult> {
 		const s = this.deps.getSettings();
 		const now = this.deps.now();
 
@@ -51,29 +59,39 @@ export class TokenManager {
 				if (r.kind === "rejected") this.deps.logger.warn("pasted token was rejected by T3 Code");
 				return { ok: false };
 			}
-			return this.remember(s.pastedToken, r.session);
+			return this.remember(s.pastedToken, r.session, gen);
 		}
 
 		const token = s.issuedToken;
 		if (token) {
-			const expiresMs = s.issuedExpiresAt ? Date.parse(s.issuedExpiresAt) : NaN;
-			const expiring = !(expiresMs - now > RENEW_WITHIN_MS);
+			let expiresMs = s.issuedExpiresAt ? Date.parse(s.issuedExpiresAt) : NaN;
+			let expiring = !(expiresMs - now > RENEW_WITHIN_MS);
 			const c = this.checked;
 			if (!expiring && c && c.token === token && now - c.at < CHECK_EVERY_MS) return { ok: true, token, scopes: c.scopes };
 			const r = await this.check(origin, token);
 			if (r.kind === "error") return { ok: false };
-			if (r.kind === "valid" && !expiring) return this.remember(token, r.session);
+			if (r.kind === "valid" && !s.issuedSessionId) {
+				// An issued token that was saved before its session was confirmed.
+				try {
+					await this.deps.saveSettings({ issuedSessionId: r.session.sessionId, issuedExpiresAt: r.session.expiresAt });
+				} catch {
+					this.deps.logger.warn("could not save the confirmed T3 session");
+				}
+				expiresMs = Date.parse(r.session.expiresAt);
+				expiring = !(expiresMs - now > RENEW_WITHIN_MS);
+			}
+			if (r.kind === "valid" && !expiring) return this.remember(token, r.session, gen);
 			// Rejected or about to expire: issue a new one; keep the old one if it still works.
-			const issued = await this.issue(origin, s.issuedSessionId);
+			const issued = await this.issue(origin, s.issuedSessionId, gen);
 			if (issued.ok) return issued;
-			return r.kind === "valid" ? this.remember(token, r.session) : issued;
+			return r.kind === "valid" ? this.remember(token, r.session, gen) : issued;
 		}
 
-		return this.issue(origin, undefined);
+		return this.issue(origin, undefined, gen);
 	}
 
-	private remember(token: string, session: Session): TokenResult {
-		this.checked = { token, scopes: session.scopes, at: this.deps.now() };
+	private remember(token: string, session: Session, gen: number): TokenResult {
+		if (gen === this.generation) this.checked = { token, scopes: session.scopes, at: this.deps.now() };
 		return { ok: true, token, scopes: session.scopes };
 	}
 
@@ -94,21 +112,23 @@ export class TokenManager {
 		}
 	}
 
-	private async issue(origin: string, oldSessionId: string | undefined): Promise<TokenResult> {
+	private async issue(origin: string, oldSessionId: string | undefined, gen: number): Promise<TokenResult> {
 		const now = this.deps.now();
-		if (this.lastIssueFailure !== undefined && now - this.lastIssueFailure < ISSUE_RETRY_MS) return { ok: false };
+		const t3 = expandHome(this.deps.getSettings().t3Path.trim() || "~/.local/bin/t3");
+		// One CLI issue per 30 s, unless the configured binary changed.
+		if (this.lastIssueAt !== undefined && this.lastIssuePath === t3 && now - this.lastIssueAt < ISSUE_RETRY_MS) return { ok: false };
+		this.lastIssueAt = now;
+		this.lastIssuePath = t3;
 		const fail = (why: string): TokenResult => {
-			this.lastIssueFailure = this.deps.now();
-			this.checked = undefined;
+			if (gen === this.generation) this.checked = undefined;
 			this.deps.logger.warn(`T3 sign-in failed: ${why}`);
 			return { ok: false };
 		};
 
-		const t3 = this.deps.getSettings().t3Path.trim() || "~/.local/bin/t3";
 		let stdout: string;
 		try {
 			({ stdout } = await this.deps.exec(
-				expandHome(t3),
+				t3,
 				["auth", "session", "issue", "--scope", "orchestration:read", "--scope", "orchestration:operate", "--label", "Stream Deck", "--ttl", "30d", "--token-only"],
 				{ timeout: CLI_TIMEOUT_MS },
 			));
@@ -120,19 +140,30 @@ export class TokenManager {
 		if (token === "") return fail("the t3 command printed no token");
 
 		const r = await this.check(origin, token);
-		if (r.kind !== "valid") return fail("the new token was not accepted");
+		if (r.kind === "rejected") return fail("the new token was not accepted");
+		if (r.kind === "error") {
+			// Keep the token; the next call confirms it. The old session is not revoked yet.
+			try {
+				await this.deps.saveSettings({ issuedToken: token, issuedSessionId: "", issuedExpiresAt: "" });
+			} catch {
+				return fail("the new token could not be saved");
+			}
+			return fail("the new token could not be confirmed yet");
+		}
 
-		await this.deps.saveSettings({ issuedToken: token, issuedSessionId: r.session.sessionId, issuedExpiresAt: r.session.expiresAt });
-		this.lastIssueFailure = undefined;
+		try {
+			await this.deps.saveSettings({ issuedToken: token, issuedSessionId: r.session.sessionId, issuedExpiresAt: r.session.expiresAt });
+		} catch {
+			return fail("the new token could not be saved");
+		}
 		this.deps.logger.info("signed in to T3 Code");
-		const result = this.remember(token, r.session);
+		const result = this.remember(token, r.session, gen);
 
 		if (oldSessionId && oldSessionId !== r.session.sessionId) {
-			try {
-				await this.deps.exec(expandHome(t3), ["auth", "session", "revoke", oldSessionId], { timeout: CLI_TIMEOUT_MS });
-			} catch {
+			// Fire and forget; the result does not depend on it.
+			void this.deps.exec(t3, ["auth", "session", "revoke", oldSessionId], { timeout: CLI_TIMEOUT_MS }).catch(() => {
 				this.deps.logger.warn(`could not revoke old T3 session ${oldSessionId}`);
-			}
+			});
 		}
 		return result;
 	}

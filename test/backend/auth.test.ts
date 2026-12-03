@@ -39,7 +39,9 @@ function setup(settings: Partial<GlobalSettings>, over: { exec?: ExecFn; fetch?:
 		logger: { info: rec, warn: rec, error: rec },
 		now: over.now ?? (() => NOW),
 	};
-	return { tm: new TokenManager(deps), exec, fetchFn, get: () => current };
+	const saveSpy = vi.fn(deps.saveSettings);
+	deps.saveSettings = saveSpy;
+	return { tm: new TokenManager(deps), exec, fetchFn, saveSpy, get: () => current, set: (p: Partial<GlobalSettings>) => { current = { ...current, ...p }; } };
 }
 
 const ARGS = ["auth", "session", "issue", "--scope", "orchestration:read", "--scope", "orchestration:operate", "--label", "Stream Deck", "--ttl", "30d", "--token-only"];
@@ -83,6 +85,7 @@ describe("TokenManager", () => {
 		});
 		const r = await s.tm.token(O);
 		expect(r).toMatchObject({ ok: true, token: SECRET });
+		await new Promise((r) => setImmediate(r));
 		expect(s.exec).toHaveBeenCalledTimes(2);
 		expect(s.exec.mock.calls[0]![1]).toEqual(ARGS);
 		expect(s.exec).toHaveBeenLastCalledWith("/bin/t3", ["auth", "session", "revoke", "old-sess"], { timeout: 15000 });
@@ -91,9 +94,11 @@ describe("TokenManager", () => {
 
 	it("revoke failure is swallowed", async () => {
 		const s = setup({ issuedToken: "OLD-TOKEN", issuedSessionId: "old", issuedExpiresAt: iso(NOW + DAY) }, {
-			exec: async (_f, a) => { if (a[1] === "revoke") throw new Error("boom"); return { stdout: STDOUT }; },
+			exec: async (_f, a) => { if (a[1] === "revoke") throw new Error(`boom ${STDOUT}`); return { stdout: STDOUT }; },
 		});
 		expect(await s.tm.token(O)).toMatchObject({ ok: true, token: SECRET });
+		await new Promise((r) => setImmediate(r));
+		expect(s.exec).toHaveBeenCalledTimes(2);
 	});
 
 	it("expiring in 2 days → reissue", async () => {
@@ -163,6 +168,109 @@ describe("TokenManager", () => {
 
 	it("network failure while checking → {ok:false} without reissue", async () => {
 		const s = setup({ issuedToken: "OLD-TOKEN", issuedExpiresAt: iso(NOW + 20 * DAY) }, { fetch: async () => { throw new Error("down"); } });
+		expect(await s.tm.token(O)).toEqual({ ok: false });
+		expect(s.exec).not.toHaveBeenCalled();
+	});
+
+	it("a successful issue also counts toward the 30 s throttle", async () => {
+		let n = 0;
+		const s = setup({}, { fetch: async () => (n++ === 0 ? session(200) : session(401)) });
+		expect(await s.tm.token(O)).toMatchObject({ ok: true });
+		s.tm.invalidate();
+		expect(await s.tm.token(O)).toEqual({ ok: false });
+		expect(s.exec).toHaveBeenCalledTimes(1);
+	});
+
+	it("throttle does not apply when the effective t3Path changed", async () => {
+		let n = 0;
+		const s = setup({}, { fetch: async () => (++n === 1 || n === 4 ? session(200) : session(401)) });
+		await s.tm.token(O);
+		s.tm.invalidate();
+		expect(await s.tm.token(O)).toEqual({ ok: false });
+		s.set({ t3Path: "/other/t3" });
+		s.tm.invalidate();
+		expect(await s.tm.token(O)).toMatchObject({ ok: true });
+		expect(s.exec.mock.calls[1]![0]).toBe("/other/t3");
+	});
+
+	it("saveSettings failure → {ok:false} and throttled", async () => {
+		const s = setup({});
+		s.saveSpy.mockRejectedValue(new Error(`disk ${STDOUT}`));
+		expect(await s.tm.token(O)).toEqual({ ok: false });
+		expect(await s.tm.token(O)).toEqual({ ok: false });
+		expect(s.exec).toHaveBeenCalledTimes(1);
+	});
+
+	it("unconfirmed new token is kept, confirmed on the next call, old session revoked only after", async () => {
+		let n = 0;
+		const s = setup({ issuedToken: "OLD-TOKEN", issuedSessionId: "old", issuedExpiresAt: iso(NOW + DAY) }, {
+			// 1: old check (valid but expiring), 2: new token check fails, 3: re-check of kept token
+			fetch: async () => { n++; if (n === 2) throw new Error("down"); return session(200); },
+		});
+		expect(await s.tm.token(O)).toMatchObject({ ok: true, token: "OLD-TOKEN" });
+		expect(s.get()).toMatchObject({ issuedToken: SECRET, issuedSessionId: "", issuedExpiresAt: "" });
+		expect(s.saveSpy).toHaveBeenCalledTimes(1);
+		await new Promise((r) => setImmediate(r));
+		expect(s.exec).toHaveBeenCalledTimes(1); // no revoke
+		expect(await s.tm.token(O)).toMatchObject({ ok: true, token: SECRET });
+		expect(s.get()).toMatchObject({ issuedToken: SECRET, issuedSessionId: "sess-new", issuedExpiresAt: iso(NOW + 30 * DAY) });
+		expect(s.exec).toHaveBeenCalledTimes(1);
+	});
+
+	it("unconfirmed token with no usable old token → {ok:false}, nothing else saved", async () => {
+		let n = 0;
+		const s = setup({}, { fetch: async () => { n++; if (n === 1) throw new Error("down"); return session(200); } });
+		expect(await s.tm.token(O)).toEqual({ ok: false });
+		expect(s.saveSpy).toHaveBeenCalledTimes(1);
+		expect(s.saveSpy).toHaveBeenCalledWith({ issuedToken: SECRET, issuedSessionId: "", issuedExpiresAt: "" });
+		expect(await s.tm.token(O)).toMatchObject({ ok: true, token: SECRET });
+	});
+
+	it("new token rejected with 401 is dropped", async () => {
+		const s = setup({}, { fetch: async () => session(401) });
+		expect(await s.tm.token(O)).toEqual({ ok: false });
+		expect(s.saveSpy).not.toHaveBeenCalled();
+	});
+
+	it("invalidate discards in-flight work", async () => {
+		let release!: (r: Response) => void;
+		let n = 0;
+		const s = setup({ issuedToken: "OLD-TOKEN", issuedSessionId: "x", issuedExpiresAt: iso(NOW + 20 * DAY) }, {
+			fetch: () => (n++ === 0 ? new Promise<Response>((r) => { release = r; }) : Promise.resolve(session(200))),
+		});
+		const p1 = s.tm.token(O);
+		s.tm.invalidate();
+		const p2 = s.tm.token(O);
+		expect(s.fetchFn).toHaveBeenCalledTimes(2); // not joined
+		await p2;
+		release(session(200));
+		await p1;
+		s.tm.invalidate();
+		await s.tm.token(O);
+		expect(s.fetchFn).toHaveBeenCalledTimes(3);
+	});
+
+	it("stale in-flight result is not remembered", async () => {
+		let release!: (r: Response) => void;
+		let n = 0;
+		const s = setup({ issuedToken: "OLD-TOKEN", issuedSessionId: "x", issuedExpiresAt: iso(NOW + 20 * DAY) }, {
+			fetch: () => (n++ === 0 ? new Promise<Response>((r) => { release = r; }) : Promise.resolve(session(200))),
+		});
+		const p1 = s.tm.token(O);
+		s.tm.invalidate();
+		release(session(200));
+		await p1;
+		await s.tm.token(O);
+		expect(s.fetchFn).toHaveBeenCalledTimes(2);
+	});
+
+	it("reissue fails while the old token still checks valid → old token returned", async () => {
+		const s = setup({ issuedToken: "OLD-TOKEN", issuedSessionId: "o", issuedExpiresAt: iso(NOW + DAY) }, { exec: async () => { throw new Error("x"); } });
+		expect(await s.tm.token(O)).toMatchObject({ ok: true, token: "OLD-TOKEN" });
+	});
+
+	it("5xx on the session check → {ok:false}, no exec", async () => {
+		const s = setup({ issuedToken: "OLD-TOKEN", issuedExpiresAt: iso(NOW + 20 * DAY) }, { fetch: async () => session(503) });
 		expect(await s.tm.token(O)).toEqual({ ok: false });
 		expect(s.exec).not.toHaveBeenCalled();
 	});

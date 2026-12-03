@@ -41,7 +41,8 @@ export async function discover(t3Home: string, deps: DiscoveryDeps): Promise<Dis
 	}
 	if (!desc || typeof desc !== "object") return OFFLINE;
 	const v = desc.orchestrationProtocolVersion;
-	if (v === undefined || v === null) return OFFLINE;
+	// A reachable server that reports no usable version is too old for this plugin.
+	if (typeof v !== "number") return { kind: "update", needs: "?" };
 	if (v !== 2) return { kind: "update", needs: String(v) };
 	if (typeof desc.environmentId !== "string") return OFFLINE;
 	const serverVersion = typeof desc.serverVersion === "string" ? desc.serverVersion : typeof r.serverVersion === "string" ? r.serverVersion : "";

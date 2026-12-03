@@ -42,9 +42,9 @@ describe("discover", () => {
 		const f = (async () => { throw new Error("ECONNREFUSED"); }) as typeof fetch;
 		expect(await discover("/h", deps({ fetch: f }))).toEqual({ kind: "offline" });
 	});
-	it("non-ok or malformed descriptor → offline", async () => {
+	it("non-ok descriptor → offline", async () => {
 		expect(await discover("/h", deps({ fetch: (async () => new Response("x", { status: 500 })) as typeof fetch }))).toEqual({ kind: "offline" });
-		expect(await discover("/h", deps({ fetch: (async () => new Response("{}")) as typeof fetch }))).toEqual({ kind: "offline" });
+		
 	});
 });
 
@@ -54,5 +54,14 @@ describe("discover home", () => {
 		await discover("", deps({ readFile: async (p) => { paths.push(p); return runtime; } }));
 		expect(paths[0]).toMatch(/\/\.t3\/userdata\/server-runtime\.json$/);
 		expect(paths[0]).not.toContain("~");
+	});
+});
+
+describe("discover version", () => {
+	it("missing or non-numeric protocol version → update \"?\"", async () => {
+		for (const body of [{ environmentId: "e" }, { environmentId: "e", orchestrationProtocolVersion: "2" }]) {
+			const f = (async () => new Response(JSON.stringify(body))) as typeof fetch;
+			expect(await discover("/h", deps({ fetch: f }))).toEqual({ kind: "update", needs: "?" });
+		}
 	});
 });
