@@ -1,7 +1,11 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Path, parse, type Font } from "opentype.js";
+import opentype, { type Font, type Path as PathType } from "opentype.js";
+
+// Node's native ESM loader only sees the CJS default export of opentype.js, so destructure from it.
+const { Path, parse } = opentype;
+type Path = PathType;
 
 export type Weight = 500 | 700 | 800;
 
