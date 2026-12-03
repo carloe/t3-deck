@@ -6,9 +6,11 @@ import { loadFrames, shellItems } from "../helpers/fixtures.js";
 const O = "http://127.0.0.1:3773";
 const TOKEN = "SECRET-TOKEN-XYZ";
 const logs: string[] = [];
+const tickets = new Set<string>(["T-1"]);
+const ticketRes = (t: string) => { tickets.add(t); return new Response(JSON.stringify({ ticket: t }), { status: 200 }); };
 
 function setup(over: { fetch?: (url: string, init?: RequestInit) => Promise<Response> } = {}) {
-	const fetchFn = vi.fn(over.fetch ?? (async () => new Response(JSON.stringify({ ticket: "T-1", expiresAt: "x" }), { status: 200 })));
+	const fetchFn = vi.fn(over.fetch ?? (async () => ticketRes("T-1")));
 	const rec = (m: string) => { logs.push(m); };
 	const deps: SocketDeps = {
 		WebSocket: FakeWebSocket as unknown as typeof WebSocket,
@@ -33,7 +35,7 @@ const closedEvents = (events: SocketEvent[]) => events.filter((e) => e.type === 
 
 beforeEach(() => { FakeWebSocket.reset(); vi.useFakeTimers(); });
 afterEach(() => {
-	for (const l of logs) { expect(l).not.toContain("wsTicket"); expect(l).not.toContain("SECRET-TOKEN"); expect(l).not.toContain("T-1"); }
+	for (const l of logs) { expect(l).not.toContain("wsTicket"); expect(l).not.toContain("SECRET-TOKEN"); for (const t of tickets) expect(l).not.toContain(t); }
 	logs.length = 0;
 	vi.useRealTimers();
 });
@@ -41,7 +43,7 @@ afterEach(() => {
 describe("ShellSocket connect", () => {
 	it("requests a fresh ticket on every connect", async () => {
 		const n = { i: 0 };
-		const { sock, fetchFn } = setup({ fetch: async () => new Response(JSON.stringify({ ticket: `T-${++n.i}` }), { status: 200 }) });
+		const { sock, fetchFn } = setup({ fetch: async () => ticketRes(`T-${++n.i}`) });
 		await sock.connect(O, TOKEN);
 		sock.close();
 		await sock.connect(O, TOKEN);
@@ -254,8 +256,96 @@ describe("ShellSocket close and UPDATE probe", () => {
 		expect(closedEvents(events)).toHaveLength(1);
 	});
 
+	it("percent-encodes the ticket in the ws URL", async () => {
+		const { sock } = setup({ fetch: async () => ticketRes("a+b/c=") });
+		await sock.connect(O, TOKEN);
+		expect(FakeWebSocket.last.url).toBe("ws://127.0.0.1:3773/ws?orchestrationProtocol=2&wsTicket=a%2Bb%2Fc%3D");
+	});
+
+	function deferredFetch() {
+		const calls: Array<(r: Response) => void> = [];
+		return { calls, fetch: (): Promise<Response> => new Promise((r) => { calls.push(r); }) };
+	}
+
+	it("connect -> close -> connect: the stale first ticket fetch creates nothing", async () => {
+		const d = deferredFetch();
+		const { sock, events } = setup({ fetch: d.fetch });
+		const p1 = sock.connect(O, TOKEN);
+		sock.close();
+		const p2 = sock.connect(O, TOKEN);
+		d.calls[0]!(ticketRes("T-OLD"));
+		await p1;
+		expect(FakeWebSocket.instances).toHaveLength(0);
+		d.calls[1]!(ticketRes("T-NEW"));
+		await p2;
+		expect(FakeWebSocket.instances).toHaveLength(1);
+		expect(FakeWebSocket.last.url).toContain("wsTicket=T-NEW");
+		expect(closedEvents(events)).toHaveLength(1); // only the owner's close()
+	});
+
+	it("connect twice without close: only the second ticket is used, no spurious closed", async () => {
+		const d = deferredFetch();
+		const { sock, events } = setup({ fetch: d.fetch });
+		const p1 = sock.connect(O, TOKEN);
+		const p2 = sock.connect(O, TOKEN);
+		d.calls[0]!(new Response("", { status: 401 }));
+		await p1;
+		d.calls[1]!(ticketRes("T-NEW"));
+		await p2;
+		expect(events).toEqual([]);
+		expect(FakeWebSocket.instances).toHaveLength(1);
+		expect(FakeWebSocket.last.url).toContain("wsTicket=T-NEW");
+	});
+
+	it("close() after the ws exists but before open: nothing sent, no timers, one closed", async () => {
+		const { sock, events } = setup();
+		await sock.connect(O, TOKEN);
+		const ws = FakeWebSocket.last;
+		sock.close();
+		ws.open();
+		await Promise.resolve();
+		expect(ws.sent).toEqual([]);
+		expect(vi.getTimerCount()).toBe(0);
+		expect(events).toEqual([{ type: "closed", reason: "close" }]);
+	});
+
+	it("ticket fetch that hangs is aborted after 10 s -> closed error", async () => {
+		const { sock, events } = setup({ fetch: (_u, init) => new Promise<Response>((_r, rej) => init!.signal!.addEventListener("abort", () => rej(new Error("aborted")))) });
+		const p = sock.connect(O, TOKEN);
+		vi.advanceTimersByTime(9_999);
+		expect(events).toEqual([]);
+		vi.advanceTimersByTime(1);
+		await p;
+		expect(events).toEqual([{ type: "closed", reason: "error" }]);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it("ws that never opens: after 10 s it is closed and probed -> closed error, no timers", async () => {
+		const { sock, events, fetchFn } = probeSetup(async () => new Response("", { status: 400 }));
+		await sock.connect(O, TOKEN);
+		const ws = FakeWebSocket.last;
+		vi.advanceTimersByTime(9_999);
+		expect(fetchFn).toHaveBeenCalledTimes(1);
+		vi.advanceTimersByTime(1);
+		await vi.waitFor(() => expect(closedEvents(events)).toHaveLength(1));
+		expect(ws.closeCalls).toBeGreaterThan(0);
+		expect(fetchFn).toHaveBeenCalledTimes(2);
+		expect(events).toEqual([{ type: "closed", reason: "error" }]);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it("426 with an implausible version -> closed error", async () => {
+		for (const v of ["12345", "x", -1, 1.5, {}, null]) {
+			const { sock, events } = probeSetup(async () => new Response(JSON.stringify({ code: "orchestration_protocol_incompatible", orchestrationProtocolVersion: v }), { status: 426 }));
+			await sock.connect(O, TOKEN);
+			FakeWebSocket.last.simulateClose(1006);
+			await vi.waitFor(() => expect(closedEvents(events)).toHaveLength(1));
+			expect(closedEvents(events)).toEqual([{ type: "closed", reason: "error" }]);
+		}
+	});
+
 	const probeSetup = (probe: () => Promise<Response>) => setup({
-		fetch: async (url) => url.includes("/api/auth/") ? new Response(JSON.stringify({ ticket: "T-1" }), { status: 200 }) : probe(),
+		fetch: async (url) => url.includes("/api/auth/") ? ticketRes("T-1") : probe(),
 	});
 
 	it("error before open + probe 426 -> closed update with needs", async () => {
@@ -266,6 +356,7 @@ describe("ShellSocket close and UPDATE probe", () => {
 		ws.simulateClose(1006);
 		await vi.waitFor(() => expect(closedEvents(events)).toHaveLength(1));
 		expect(closedEvents(events)).toEqual([{ type: "closed", reason: "update", needs: "3" }]);
+		expect(fetchFn).toHaveBeenCalledTimes(2);
 		expect(fetchFn.mock.calls[1]![0]).toBe(`${O}/ws?orchestrationProtocol=2`);
 		expect(String(fetchFn.mock.calls[1]![0])).not.toContain("wsTicket");
 	});

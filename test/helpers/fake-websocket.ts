@@ -22,15 +22,25 @@ export class FakeWebSocket {
 	removeEventListener(type: string, fn: Listener): void {
 		this.listeners.set(type, (this.listeners.get(type) ?? []).filter((f) => f !== fn));
 	}
-	send(data: string): void { this.sent.push(JSON.parse(data)); }
-	close(): void { this.closeCalls++; this.readyState = 3; }
+	send(data: string): void {
+		if (this.readyState === 0 || this.readyState === 3) throw new Error("InvalidStateError: socket is not open");
+		this.sent.push(JSON.parse(data));
+	}
+	close(): void {
+		this.closeCalls++;
+		if (this.readyState >= 2) return;
+		this.readyState = 2;
+		void Promise.resolve().then(() => { this.readyState = 3; this.emit("close", { code: 1000 }); });
+	}
 
 	private emit(type: string, ev: object = {}): void {
 		for (const fn of [...(this.listeners.get(type) ?? [])]) fn({ type, ...ev });
 	}
 
 	/** Simulate the server accepting the upgrade. */
-	open(): void { this.readyState = 1; this.emit("open"); }
+	open(): void {
+		if (this.readyState !== 0) return;
+		this.readyState = 1; this.emit("open"); }
 	/** Deliver one inbound frame. */
 	receive(frame: unknown): void { this.emit("message", { data: JSON.stringify(frame) }); }
 	/** Replay every inbound frame of a recorded fixture. */
