@@ -22,6 +22,8 @@ interface World {
 	execImpl: (file: string, args: string[]) => Promise<{ stdout: string }>;
 	uuid: number;
 	on401?: () => void;
+	rejected: Set<string>;
+	ticketAuth: string[];
 }
 
 function world(over: Partial<World> = {}): World {
@@ -35,19 +37,23 @@ function world(over: Partial<World> = {}): World {
 		execCalls: [],
 		execImpl: async () => ({ stdout: "" }),
 		uuid: 0,
+		rejected: new Set(),
+		ticketAuth: [],
 		...over,
 	};
 }
 
 function make(w: World) {
 	const rec = (m: string) => { logs.push(m); };
-	const fetchFn = async (url: string | URL | Request): Promise<Response> => {
+	const fetchFn = async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+		const auth = String((init?.headers as Record<string, string> | undefined)?.Authorization ?? "");
 		const u = String(url);
 		if (u.endsWith("/.well-known/t3/environment")) return new Response(JSON.stringify({ environmentId: "env-1", serverVersion: "1.2.3", orchestrationProtocolVersion: w.protocol }));
-		if (u.endsWith("/api/auth/session")) return w.sessionStatus === 200
+		if (u.endsWith("/api/auth/session")) return w.sessionStatus === 200 && ![...w.rejected].some((t) => auth.endsWith(t))
 			? new Response(JSON.stringify({ sessionId: "s1", expiresAt: new Date(Date.now() + 20 * 86_400_000).toISOString(), scopes: ["orchestration:read", "orchestration:operate"] }))
-			: new Response("", { status: w.sessionStatus });
+			: new Response("", { status: w.sessionStatus === 200 ? 401 : w.sessionStatus });
 		if (u.endsWith("/api/auth/websocket-ticket/rpc")) {
+			w.ticketAuth.push(auth);
 			const st = w.ticketStatus.shift() ?? 200;
 			if (st === 401) w.on401?.();
 			return st === 200 ? new Response(JSON.stringify({ ticket: "TICKET-1" })) : new Response("", { status: st });
@@ -157,21 +163,15 @@ describe("T3Backend", () => {
 	it("backoff 1,2,5,10,30,30", async () => {
 		const { b, ws } = await live();
 		ws.simulateClose();
-		const times: number[] = [];
-		let prev = 0;
 		for (const expected of [1000, 2000, 5000, 10000, 30000, 30000]) {
 			const n = FakeWebSocket.instances.length;
 			await tick(expected - 100);
 			expect(FakeWebSocket.instances).toHaveLength(n);
 			await tick(100);
 			expect(FakeWebSocket.instances).toHaveLength(n + 1);
-			times.push(expected);
-			prev = expected;
 			FakeWebSocket.last.simulateClose(); // closed before open -> probe, then error
 			await tick(0);
 		}
-		expect(times).toHaveLength(6);
-		expect(prev).toBe(30000);
 		b.dispose();
 	});
 
@@ -217,19 +217,38 @@ describe("T3Backend", () => {
 		b.dispose();
 	});
 
-	it("unauthorized -> reissue -> live (one immediate retry)", async () => {
+	const issuedWorld = () => {
 		const w = world();
+		w.settings = { ...w.settings, pastedToken: undefined, issuedToken: "OLD-TOKEN", issuedSessionId: "s0", issuedExpiresAt: new Date(Date.now() + 20 * 86_400_000).toISOString() };
 		w.ticketStatus = [401];
-		w.settings = { ...w.settings, pastedToken: undefined, issuedToken: TOKEN, issuedSessionId: "s1", issuedExpiresAt: new Date(Date.now() + 20 * 86_400_000).toISOString() };
+		w.on401 = () => { w.rejected.add("OLD-TOKEN"); };
+		return w;
+	};
+
+	it("unauthorized -> real reissue (session 401, exec issues) -> live with the new token", async () => {
+		const w = issuedWorld();
+		w.execImpl = async (_f, args) => ({ stdout: args.includes("issue") ? "NEWTOKEN\n" : "" });
 		const { b } = make(w);
 		b.start();
-		await settle();
-		await settle();
+		for (let i = 0; i < 6; i++) await settle();
+		expect(w.execCalls.some((c) => c.args.includes("issue"))).toBe(true);
+		expect(w.ticketAuth).toEqual(["Bearer OLD-TOKEN", "Bearer NEWTOKEN"]);
 		expect(FakeWebSocket.instances).toHaveLength(1);
 		FakeWebSocket.last.open();
 		FakeWebSocket.last.replay("initial.jsonl");
 		await settle();
 		expect(b.status.value.kind).toBe("live");
+		b.dispose();
+	});
+
+	it("issued token rejected and exec fails -> signin", async () => {
+		const w = issuedWorld();
+		w.execImpl = async () => { throw new Error("boom"); };
+		const { b } = make(w);
+		b.start();
+		for (let i = 0; i < 6; i++) await settle();
+		expect(b.status.value.kind).toBe("signin");
+		expect(FakeWebSocket.instances).toHaveLength(0);
 		b.dispose();
 	});
 
@@ -295,8 +314,7 @@ describe("T3Backend", () => {
 		const { b } = await live();
 		let expected: ShellState = emptyShell;
 		for (const it of shellItems("initial.jsonl")) expected = applyItem(expected, it);
-		expect(b.shell.value.hasSnapshot).toBe(true);
-		expect(b.shell.value.threads.size).toBe(expected.threads.size);
+		expect(b.shell.value).toEqual(expected);
 		expect(b.info.value).toEqual({ serverVersion: "1.2.3", environmentId: "env-1", scopes: ["orchestration:read", "orchestration:operate"] });
 		b.dispose();
 	});
@@ -347,10 +365,14 @@ describe("T3Backend", () => {
 		b.dispose();
 	});
 
-	it("open runs open with the t3code URL, thread id encoded", async () => {
+	it("open runs open with the t3code URL, thread id unescaped; malformed ids are refused", async () => {
 		const { b, w } = await live();
-		await b.open("import:claudeAgent:abc");
-		expect(w.execCalls.at(-1)).toEqual({ file: "open", args: ["t3code://threads/env-1/import%3AclaudeAgent%3Aabc"], opts: { timeout: 5000 } });
+		await b.open("import:claudeAgent:abc-123");
+		expect(w.execCalls.at(-1)).toEqual({ file: "open", args: ["t3code://threads/env-1/import:claudeAgent:abc-123"], opts: { timeout: 5000 } });
+		const n = w.execCalls.length;
+		await b.open("a b/../c?x=1");
+		await b.open("");
+		expect(w.execCalls).toHaveLength(n);
 		await b.openApp();
 		expect(w.execCalls.at(-1)).toEqual({ file: "open", args: ["-b", "com.t3tools.t3code"], opts: { timeout: 5000 } });
 		w.execImpl = async () => { throw new Error("stdout NEWTOKEN"); };
@@ -358,15 +380,103 @@ describe("T3Backend", () => {
 		b.dispose();
 	});
 
-	it("reconnect closes and restarts immediately with backoff reset", async () => {
+	it("reconnect while live closes the old socket, shows connecting, resets the backoff", async () => {
 		const { b, ws } = await live();
 		ws.simulateClose();
 		await tick(1000);
-		FakeWebSocket.last.simulateClose();
+		FakeWebSocket.last.simulateClose(); // second failure: next wait would be 2 s
+		await settle();
+		const old = FakeWebSocket.last;
+		b.reconnect();
+		expect(b.status.value.kind).toBe("connecting");
+		await settle();
+		expect(old.closeCalls).toBeGreaterThan(0);
+		const n = FakeWebSocket.instances.length;
+		expect(n).toBe(3);
+		FakeWebSocket.last.open();
+		FakeWebSocket.last.replay("initial.jsonl");
 		await settle();
 		b.reconnect();
 		await settle();
-		expect(FakeWebSocket.instances).toHaveLength(3);
+		FakeWebSocket.last.simulateClose();
+		await tick(1000);
+		expect(FakeWebSocket.instances.length).toBe(n + 2);
+		b.dispose();
+	});
+
+	it("reconnect keeps stale status", async () => {
+		const { b } = await live();
+		await tick(20_100);
+		expect(b.status.value.kind).toBe("stale");
+		b.reconnect();
+		expect(b.status.value.kind).toBe("stale");
+		b.dispose();
+	});
+
+	it("socket update close -> update status and 30 s discovery retry", async () => {
+		const w = world();
+		const base = make(w);
+		const orig = globalThis.fetch;
+		void orig;
+		base.b.start();
+		await settle();
+		// the probe (no ticket) answers 426 with a protocol mismatch
+		const probeBody = JSON.stringify({ code: "orchestration_protocol_incompatible", orchestrationProtocolVersion: 3 });
+		const realFetch = (base.b as any).deps.fetch as typeof fetch;
+		(base.b as any).deps.fetch = async (u: string, i?: RequestInit) => String(u).includes("/ws?") ? new Response(probeBody, { status: 426 }) : realFetch(u, i);
+		FakeWebSocket.last.simulateClose();
+		await settle();
+		expect(base.b.status.value).toEqual({ kind: "update", needs: "3" });
+		const n = FakeWebSocket.instances.length;
+		await tick(29_000);
+		expect(FakeWebSocket.instances).toHaveLength(n);
+		await tick(1_100);
+		expect(FakeWebSocket.instances).toHaveLength(n + 1);
+		base.b.dispose();
+	});
+
+	it("fresh subscribe takes its sequence from the new snapshot; shell content is kept", async () => {
+		const { b, ws } = await live();
+		const before = b.shell.value;
+		ws.simulateClose();
+		await tick(1000);
+		FakeWebSocket.last.open();
+		FakeWebSocket.last.receive({ _tag: "Chunk", requestId: "1", values: [{ kind: "snapshot-required" }] });
+		await settle();
+		expect(b.shell.value).toBe(before);
+		await tick(2000);
+		FakeWebSocket.last.open();
+		FakeWebSocket.last.receive({ _tag: "Chunk", requestId: "1", values: [{ kind: "snapshot", snapshot: { schemaVersion: 2, snapshotSequence: 5, threads: [], projects: [] } }] });
+		await settle();
+		expect(b.shell.value.lastSequence).toBe(5);
+		FakeWebSocket.last.simulateClose();
+		await tick(5000);
+		FakeWebSocket.last.open();
+		expect(FakeWebSocket.last.framesByTag("Request")[0].payload).toEqual({ afterSequence: 5 });
+		b.dispose();
+	});
+
+	it("offline resets the backoff so a later quit reaches discovery within 5 s", async () => {
+		const w = world();
+		const { b, ws } = await live(w);
+		ws.simulateClose();
+		await tick(1000); FakeWebSocket.last.simulateClose();
+		await tick(2000); FakeWebSocket.last.simulateClose();
+		await tick(5000); // backoff index is now 3
+		w.alive.delete(7);
+		FakeWebSocket.last.simulateClose();
+		await tick(10_000);
+		expect(b.status.value.kind).toBe("offline");
+		w.alive.add(7);
+		await tick(5000);
+		FakeWebSocket.last.open();
+		FakeWebSocket.last.replay("initial.jsonl");
+		await settle();
+		FakeWebSocket.last.simulateClose();
+		w.alive.delete(7);
+		await tick(1000);
+		await tick(5000);
+		expect(b.status.value.kind).toBe("offline");
 		b.dispose();
 	});
 

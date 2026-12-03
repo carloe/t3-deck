@@ -34,6 +34,7 @@ const SLOW_RETRY_MS = 30_000; // update and signin
 const BACKOFF_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
 const LIVE_RESET_MS = 60_000;
 const OPEN_TIMEOUT_MS = 5_000;
+const SAFE_ID = /^[A-Za-z0-9:._-]+$/;
 const APP_BUNDLE = "com.t3tools.t3code";
 
 export class T3Backend implements Backend {
@@ -54,6 +55,7 @@ export class T3Backend implements Backend {
 	private forceFresh = false;
 	private authRetried = false;
 	private liveSince: number | undefined;
+	private gotItem = false;
 
 	constructor(private readonly deps: T3BackendDeps) {
 		this.uuid = deps.randomUUID ?? nodeRandomUUID;
@@ -80,6 +82,7 @@ export class T3Backend implements Backend {
 		this.backoffIdx = 0;
 		this.authRetried = false;
 		this.tokens.invalidate();
+		if (this.status.value.kind !== "stale") this.setStatus({ kind: "connecting" });
 		void this.attempt();
 	}
 
@@ -95,7 +98,12 @@ export class T3Backend implements Backend {
 			this.deps.logger.warn("open skipped: environment unknown");
 			return;
 		}
-		await this.run(["t3code://threads/" + env + "/" + encodeURIComponent(threadId)]);
+		// Passed unescaped (colons verified working); the guard only keeps the link well-formed.
+		if (!SAFE_ID.test(env) || !SAFE_ID.test(threadId)) {
+			this.deps.logger.warn("open skipped: unexpected id format");
+			return;
+		}
+		await this.run(["t3code://threads/" + env + "/" + threadId]);
 	}
 
 	async openApp(): Promise<void> {
@@ -182,6 +190,7 @@ export class T3Backend implements Backend {
 		});
 		if (gen !== this.gen) return;
 		if (d.kind === "offline") {
+			this.backoffIdx = 0;
 			this.setStatus({ kind: "offline" });
 			return this.retryIn(OFFLINE_RETRY_MS);
 		}
@@ -195,11 +204,17 @@ export class T3Backend implements Backend {
 			this.setStatus({ kind: "signin" });
 			return this.retryIn(SLOW_RETRY_MS);
 		}
-		this.info.emit({ serverVersion: d.serverVersion, environmentId: d.environmentId, scopes: t.scopes });
+		const cur = this.info.value;
+		if (cur.serverVersion !== d.serverVersion || cur.environmentId !== d.environmentId || cur.scopes?.join("\n") !== t.scopes.join("\n")) {
+			this.info.emit({ serverVersion: d.serverVersion, environmentId: d.environmentId, scopes: t.scopes });
+		}
 		const k = this.status.value.kind;
 		if (k === "offline" || k === "update" || k === "signin") this.setStatus({ kind: "connecting" });
 
 		const resumed = this.state.hasSnapshot && !this.forceFresh;
+		// A fresh subscribe keeps the content on screen but forgets the sequence, so the
+		// incoming snapshot sets it from its own snapshotSequence.
+		if (!resumed && this.state.lastSequence !== 0) this.state = { ...this.state, lastSequence: 0 };
 		const sock = new ShellSocket(this.deps, (e) => this.onSocket(gen, resumed, e));
 		this.sock = sock;
 		this.sockOpen = false;
@@ -208,8 +223,6 @@ export class T3Backend implements Backend {
 			if (gen === this.gen) this.onSocket(gen, resumed, { type: "closed", reason: "error" });
 		});
 	}
-
-	private gotItem = false;
 
 	private onSocket(gen: number, resumed: boolean, e: SocketEvent): void {
 		if (gen !== this.gen || this.disposed) return;
@@ -235,6 +248,7 @@ export class T3Backend implements Backend {
 			this.gen++;
 			this.sock = undefined;
 			this.sockOpen = false;
+			this.liveSince = undefined;
 			sock?.close();
 			this.scheduleBackoff();
 			return;
