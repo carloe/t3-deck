@@ -106,6 +106,82 @@ describe("KeyPainter", () => {
 		p.dispose();
 	});
 
+	it("a rejected apply is retried with the same SVG and logged once", async () => {
+		const warn = vi.fn();
+		const p = new KeyPainter(fonts, { setInterval, clearInterval, now: () => Date.now(), logger: { warn } });
+		const urls: string[] = [];
+		let n = 0;
+		const apply = async (u: string) => {
+			urls.push(u);
+			if (n++ < 2) throw new Error("boom");
+		};
+		p.paint("a", face(null), apply);
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(urls).toHaveLength(3);
+		expect(new Set(urls).size).toBe(1);
+		expect(warn).toHaveBeenCalledTimes(1);
+		expect(warn.mock.calls[0]![0]).not.toContain("data:");
+		expect(vi.getTimerCount()).toBe(0);
+		p.dispose();
+	});
+
+	it("a synchronously throwing apply does not break other keys", () => {
+		const p = mk();
+		const b = rec();
+		p.paint("a", face("ripple"), () => {
+			throw new Error("sync");
+		});
+		p.paint("b", face("ripple"), b.apply);
+		vi.advanceTimersByTime(1200);
+		expect(new Set(b.calls.map((c) => c.url)).size).toBe(4);
+		p.dispose();
+	});
+
+	it("deferral keeps the latest face", () => {
+		const p = mk();
+		const r = rec();
+		p.paint("a", face(null, "ONE"), r.apply);
+		vi.advanceTimersByTime(20);
+		p.paint("a", face(null, "TWO"), r.apply);
+		vi.advanceTimersByTime(20);
+		p.paint("a", face(null, "THREE"), r.apply);
+		vi.advanceTimersByTime(300);
+		expect(r.calls).toHaveLength(2);
+		const direct = rec();
+		const q = mk();
+		q.paint("x", face(null, "THREE"), direct.apply);
+		expect(r.calls[1]!.url).toBe(direct.calls[0]!.url);
+		p.dispose();
+		q.dispose();
+	});
+
+	it("dispose leaves no timers and a static face starts none", () => {
+		const p = mk();
+		p.paint("s", face(null), rec().apply);
+		expect(vi.getTimerCount()).toBe(0);
+		p.paint("a", face("ripple"), rec().apply);
+		expect(vi.getTimerCount()).toBe(1);
+		p.dispose();
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it("a face change restarts a one-shot from frame 0", () => {
+		const p = mk();
+		const r = rec();
+		p.paint("a", face("drawIn", "ONE"), r.apply);
+		vi.advanceTimersByTime(1000);
+		expect(r.calls).toHaveLength(3);
+		p.paint("a", face("drawIn", "TWO"), r.apply);
+		vi.advanceTimersByTime(1000);
+		expect(r.calls).toHaveLength(6);
+		const ref = rec();
+		const q = mk();
+		q.paint("x", face("drawIn", "TWO"), ref.apply);
+		expect(r.calls[3]!.url).toBe(ref.calls[0]!.url);
+		p.dispose();
+		q.dispose();
+	});
+
 	it("toDataUrl base64-encodes UTF-8", () => {
 		expect(toDataUrl("<svg/>")).toBe("data:image/svg+xml;base64,PHN2Zy8+");
 	});

@@ -8,9 +8,10 @@ export interface Timers {
 	setInterval: typeof setInterval;
 	clearInterval: typeof clearInterval;
 	now: () => number;
+	logger?: { warn(m: string): void };
 }
 
-const TICK_MS = 100;
+const TICK_MS = 50;
 const MIN_GAP_MS = 100;
 
 export function toDataUrl(svg: string): string {
@@ -31,6 +32,8 @@ export class KeyPainter {
 	private readonly timers: Timers;
 	private readonly epoch: number;
 	private handle: ReturnType<typeof setInterval> | null = null;
+
+	private readonly warned = new Set<string>();
 
 	constructor(private readonly fonts: FontSet, timers?: Timers) {
 		this.timers = timers ?? { setInterval, clearInterval, now: () => Date.now() };
@@ -53,17 +56,19 @@ export class KeyPainter {
 			lastSvg: prev?.lastSvg ?? null,
 			lastApplyAt: prev?.lastApplyAt ?? -Infinity,
 		});
-		this.step(this.keys.get(keyId)!, now);
+		this.step(keyId, this.keys.get(keyId)!, now);
 		this.syncTimer();
 	}
 
 	forget(keyId: string): void {
 		this.keys.delete(keyId);
+		this.warned.delete(keyId);
 		this.syncTimer();
 	}
 
 	dispose(): void {
 		this.keys.clear();
+		this.warned.clear();
 		this.syncTimer();
 	}
 
@@ -74,17 +79,31 @@ export class KeyPainter {
 		return frames[Math.min(frames.length - 1, Math.floor((now - e.startedAt) / stepMs))]!;
 	}
 
-	private step(e: Entry, now: number): void {
+	private fail(id: string, e: Entry): void {
+		// A failed apply must not count as applied: let the next tick retry the same frame.
+		if (this.keys.get(id) === e) e.lastSvg = null;
+		if (!this.warned.has(id)) {
+			this.warned.add(id);
+			this.timers.logger?.warn(`key image update failed (${id}); will retry`);
+		}
+		this.syncTimer();
+	}
+
+	private step(id: string, e: Entry, now: number): void {
 		const svg = this.frameFor(e, now);
 		if (svg === e.lastSvg || now - e.lastApplyAt < MIN_GAP_MS) return;
 		e.lastSvg = svg;
 		e.lastApplyAt = now;
-		e.apply(toDataUrl(svg)).catch(() => {});
+		try {
+			Promise.resolve(e.apply(toDataUrl(svg))).catch(() => this.fail(id, e));
+		} catch {
+			this.fail(id, e);
+		}
 	}
 
 	private tick = (): void => {
 		const now = this.timers.now();
-		for (const e of this.keys.values()) this.step(e, now);
+		for (const [id, e] of [...this.keys]) this.step(id, e, now);
 		this.syncTimer();
 	};
 
