@@ -1,0 +1,5 @@
+# Excluded from `streamdeck pack` (gitignore syntax, relative to the .sdPlugin folder)
+*.map
+logs/
+**/*.ts
+.DS_Store

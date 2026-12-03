@@ -1,0 +1,10 @@
+# Node.js
+node_modules/
+
+# Stream Deck files
+com.relaunch.t3-deck.sdPlugin/bin/
+com.relaunch.t3-deck.sdPlugin/logs/
+out/
+
+# Controller workspace
+.superpowers/

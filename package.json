@@ -1,0 +1,35 @@
+{
+    "name": "com.relaunch.t3-deck",
+    "private": true,
+    "version": "0.1.0",
+    "type": "module",
+    "scripts": {
+        "build": "rollup -c",
+        "watch": "rollup -c -w --watch.onEnd=\"streamdeck restart com.relaunch.t3-deck\"",
+        "test": "vitest run",
+        "typecheck": "tsc --noEmit",
+        "render:samples": "tsx scripts/render-samples.ts",
+        "icons": "tsx scripts/make-icons.ts"
+    },
+    "devDependencies": {
+        "@elgato/cli": "^1.10.6",
+        "@resvg/resvg-js": "^2.6.2",
+        "@rollup/plugin-commonjs": "^29.0.2",
+        "@rollup/plugin-node-resolve": "^15.2.2",
+        "@rollup/plugin-terser": "^1.0.0",
+        "@rollup/plugin-typescript": "^12.1.0",
+        "@tsconfig/node20": "^20.1.2",
+        "@types/node": "~24.1.0",
+        "@types/opentype.js": "^1.3.10",
+        "rollup": "^4.0.2",
+        "tslib": "^2.6.2",
+        "tsx": "^4.23.15",
+        "typescript": "^5.2.2",
+        "vitest": "^5.1.2"
+    },
+    "dependencies": {
+        "@elgato/streamdeck": "^3.0.7",
+        "opentype.js": "^2.0.0",
+        "zod": "^4.6.7"
+    }
+}
