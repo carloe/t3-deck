@@ -6,8 +6,7 @@
 		],
 		"module": "ES2022",
 		"moduleResolution": "Bundler",
-		"noImplicitOverride": true,
-		"experimentalDecorators": true
+		"noImplicitOverride": true
 	},
 	"include": [
 		"src/**/*.ts",
