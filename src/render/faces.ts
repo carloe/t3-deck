@@ -83,7 +83,7 @@ const BAND_PLAIN = { bg: null, fg: C.idleFg, rule: true } as const;
 const warnBand = (word: string, symbol: SymbolName): Band => ({ word, symbol, bg: C.warnBg, fg: C.warnFg, rule: false });
 
 export function statusFace(kind: "OFFLINE" | "UPDATE" | "STALE" | "SIGN IN" | "T3", detail?: string): KeyFace {
-	const lines = (top: string, bottom: string): KeyFace["lines"] => ({ top, bottom, ...lineColors(false) });
+	const lines = (top: string, bottom: string): KeyFace["lines"] => ({ top: fit(top), bottom: fit(bottom), ...lineColors(false) });
 	const footer = (text: string): KeyFace["footer"] => ({ text, color: C.footerText });
 	switch (kind) {
 		case "OFFLINE":
