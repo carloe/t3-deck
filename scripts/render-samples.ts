@@ -22,12 +22,12 @@ function thread(project: string, title: string, state: DeckState, ageSec: number
 	};
 }
 
-const atlas = thread("atlas", "Window ordering", "APPROVE", 360, { blinks: true });
-const compiler = thread("compiler", "Remote llama monitor", "ASK", 120, { blinks: true });
-const dashboard = thread("dashboard", "Key renderer", "FAILED", 240);
-const atlasWeb = thread("atlas-web", "Max-width layout", "DONE", 60);
-const orch = thread("orchestrator", "Menu bar clock", "WORKING", 840);
-const relay = thread("relay", "Rate limits", "IDLE", 3600);
+const atlas = thread("atlas", "Window ordering", "APPROVE", 360, { blinks: true, badge: "C" });
+const compiler = thread("compiler", "Remote llama monitor", "ASK", 120, { blinks: true, badge: "C" });
+const dashboard = thread("dashboard", "Key renderer", "FAILED", 240, { badge: "X" });
+const atlasWeb = thread("atlas-web", "Max-width layout", "DONE", 60, { badge: "C" });
+const orch = thread("orchestrator", "Menu bar clock", "WORKING", 840, { badge: "C" });
+const relay = thread("relay", "Rate limits", "IDLE", 3600, { badge: "X" });
 const projKey: ProjectKey = { projectId: "atlas", title: "atlas", count: 3, top: atlas };
 
 const o = { selected: false, now: NOW, blink: false, animate: false, drawIn: false };
@@ -48,13 +48,13 @@ add("offline", statusFace("OFFLINE"));
 add("update", statusFace("UPDATE", "2"));
 add("stale", statusFace("STALE", "45s"));
 add("signin", statusFace("SIGN IN"));
-add("more", controlFace("MORE", "1/2"));
+add("more", controlFace("MORE", "page 1/2"));
 add("next", controlFace("NEXT", "atlas"));
 add("clear", controlFace("CLEAR", "nobody"));
-add("projects", controlFace("PROJECTS", ""));
-add("back", controlFace("BACK", ""));
-add("all", controlFace("ALL", ""));
-add("stop", controlFace("STOP", ""));
+add("projects", controlFace("PROJECTS", "7"));
+add("back", controlFace("BACK", "home"));
+add("all", controlFace("ALL", "atlas"));
+add("stop", controlFace("STOP", "2 taps"));
 add("prompts", controlFace("PROMPTS", ""));
 add("armed", armedFace("atlas", 0.67));
 add("refused", flashFace("REFUSED", "changed"));
