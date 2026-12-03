@@ -4,7 +4,7 @@ import type { KeyFace } from "../../src/render/face";
 import { liveLines } from "../../src/core/live";
 import { projectFace, armedFace, BLANK, controlFace, flashFace, liveFace, promptFace, statusFace, targetFace, threadFace } from "../../src/render/faces";
 import { loadFonts } from "../../src/render/font";
-import { renderSvg } from "../../src/render/svg";
+import { bandWordSize, renderSvg } from "../../src/render/svg";
 
 const fonts = loadFonts("com.relaunch.t3-deck.sdPlugin/fonts");
 const now = Date.parse("2026-12-03T12:00:00Z");
@@ -87,6 +87,22 @@ describe("legibility", () => {
 		targetFace(long, now), targetFace(null, now),
 		liveFace(liveLines({ waiting: 12, done: 3, working: 100 })), liveFace(null, "OFFLINE"),
 	];
+	it("band words over 7 characters render at 18", () => {
+		expect(bandWordSize("PROJECTS")).toBe(18);
+		expect(bandWordSize("APPROVE")).toBe(20);
+	});
+	it("status and project lines are not cut", () => {
+		for (const k of ["OFFLINE", "UPDATE", "STALE", "SIGN IN"] as const) {
+			const l = statusFace(k).lines!;
+			expect(l.top).not.toContain("…");
+			expect(l.bottom).not.toContain("…");
+		}
+		expect(statusFace("SIGN IN").lines?.bottom).toBe("no access");
+		const pk = (count: number) => projectFace({ projectId: "p", title: "x", count, top: long }, o).lines?.bottom;
+		expect(pk(1)).toBe("1 thread");
+		expect(pk(9)).toBe("9 threads");
+		expect(pk(12)).toBe("12 total");
+	});
 	it("text fits its box in every builder", () => {
 		for (const f of set) {
 			const ctx = JSON.stringify(f);
@@ -95,7 +111,7 @@ describe("legibility", () => {
 				expect(fonts.advance(f.lines.bottom, 500, 20), ctx).toBeLessThanOrEqual(118);
 			}
 			if (f.footer) expect(fonts.advance(f.footer.text, 700, 22), ctx).toBeLessThanOrEqual(f.badge ? 88 : 116);
-			if (f.band) expect(fonts.advance(f.band.word, 800, 20, 0.04), ctx).toBeLessThanOrEqual(93);
+			if (f.band) expect(fonts.advance(f.band.word, 800, bandWordSize(f.band.word), 0.04), ctx).toBeLessThanOrEqual(93);
 			f.counts?.lines.forEach((l) => expect(fonts.advance(l, 700, 21), ctx).toBeLessThanOrEqual(118));
 		}
 	});

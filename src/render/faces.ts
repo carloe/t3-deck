@@ -65,13 +65,18 @@ export function threadFace(
 	return face;
 }
 
+function countLine(n: number): string {
+	const s = `${n} ${n === 1 ? "thread" : "threads"}`;
+	return Array.from(s).length <= 9 ? s : `${n} total`;
+}
+
 export function projectFace(p: ProjectKey, o: { now: number; blink: boolean; animate: boolean }): KeyFace {
 	const t = p.top;
 	const s = stateParts(t, { ...o, selected: false });
 	const face: KeyFace = {
 		border: s.border,
 		band: s.band,
-		lines: { top: fit(p.title), bottom: cut(`${p.count} ${p.count === 1 ? "thread" : "threads"}`, 9), ...lineColors(s.dim) },
+		lines: { top: fit(p.title), bottom: countLine(p.count), ...lineColors(s.dim) },
 		footer: { text: threadFooter(t, o.now), color: C.footerText },
 		anim: s.anim,
 	};
@@ -114,7 +119,7 @@ export function statusFace(kind: "OFFLINE" | "UPDATE" | "STALE" | "SIGN IN" | "T
 			return {
 				border: C.warnBorder,
 				band: warnBand("SIGN IN", "key"),
-				lines: lines("T3 Code", "signed out"),
+				lines: lines("T3 Code", "no access"),
 				footer: footer("settings"),
 				anim: null,
 			};
@@ -148,7 +153,7 @@ export function controlFace(
 		case "STOP": symbol = "stop"; break;
 		case "PROMPTS": symbol = "lines"; break;
 	}
-	const band: Band = { word: kind === "PROJECTS" ? "PROJECT" : kind, symbol, bg: null, fg: bandFg, rule: true };
+	const band: Band = { word: kind, symbol, bg: null, fg: bandFg, rule: true };
 	if (o.dim) {
 		band.opacity = 0.55;
 		bigColor = C.idleBorder;

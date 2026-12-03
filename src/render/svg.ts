@@ -13,6 +13,8 @@ export interface Frame {
 const DRAW_IN = ["M5 12.5L7.25 14.75", "M5 12.5L9.5 17L12.67 13.67", SYMBOLS.check] as const;
 const BOUNCE = [1, 1.15, 1] as const;
 
+/** Band words longer than 7 characters drop to 18 so they fit beside the symbol. */
+export const bandWordSize = (word: string): number => (Array.from(word).length > 7 ? 18 : 20);
 const r4 = (v: number): string => String(Math.round(v * 10000) / 10000);
 const n = (v: number): string => String(Math.round(v * 100) / 100);
 const opacityAttr = (o: number | undefined): string => (o === undefined || o === 1 ? "" : ` opacity="${n(o)}"`);
@@ -45,7 +47,7 @@ function band(face: KeyFace, fonts: FontSet, frame: Frame): string {
 		sym = stroked(d, b.fg);
 	}
 	s += `<g transform="translate(12 8) scale(0.8333)">${sym}</g>`;
-	s += `<path d="${fonts.textPath(b.word, 800, 20, 39, 25, 0.04)}" fill="${b.fg}"/>`;
+	s += `<path d="${fonts.textPath(b.word, 800, bandWordSize(b.word), 39, 25, 0.04)}" fill="${b.fg}"/>`;
 	s += "</g>";
 	if (b.rule) s += rect(0, 36, 144, 2, `fill="${C.border}"`);
 	return s;
