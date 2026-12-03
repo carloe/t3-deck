@@ -13,6 +13,7 @@ export interface Frame {
 const DRAW_IN = ["M5 12.5L7.25 14.75", "M5 12.5L9.5 17L12.67 13.67", SYMBOLS.check] as const;
 const BOUNCE = [1, 1.15, 1] as const;
 
+const r4 = (v: number): string => String(Math.round(v * 10000) / 10000);
 const n = (v: number): string => String(Math.round(v * 100) / 100);
 const opacityAttr = (o: number | undefined): string => (o === undefined || o === 1 ? "" : ` opacity="${n(o)}"`);
 const rect = (x: number, y: number, w: number, h: number, extra: string): string =>
@@ -67,7 +68,7 @@ export function renderSvg(face: KeyFace, fonts: FontSet, frame: Frame = {}): str
 	if (face.big) {
 		const k = frame.bounce === undefined ? 1 : BOUNCE[frame.bounce];
 		const size = 44 * k;
-		s += `<g transform="translate(${n(36 - size / 2)} ${n(68 - size / 2)}) scale(${n(size / 24)})">${stroked(SYMBOLS[face.big.symbol], face.big.color)}</g>`;
+		s += `<g transform="translate(${n(36 - size / 2)} ${n(68 - size / 2)}) scale(${r4(size / 24)})">${stroked(SYMBOLS[face.big.symbol], face.big.color)}</g>`;
 	}
 	if (face.counts) {
 		face.counts.lines.forEach((t, i) => {

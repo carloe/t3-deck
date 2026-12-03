@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { DerivedThread } from "../../src/core/types";
 import type { KeyFace } from "../../src/render/face";
-import { armedFace, BLANK, controlFace, flashFace, liveFace, promptFace, statusFace, targetFace, threadFace } from "../../src/render/faces";
+import { liveLines } from "../../src/core/live";
+import { projectFace, armedFace, BLANK, controlFace, flashFace, liveFace, promptFace, statusFace, targetFace, threadFace } from "../../src/render/faces";
 import { loadFonts } from "../../src/render/font";
 import { renderSvg } from "../../src/render/svg";
 
@@ -67,5 +68,35 @@ describe("renderSvg", () => {
 		const c = controlFace("CLEAR", "nobody", { bounce: true });
 		expect(renderSvg(c, fonts, { bounce: 1 })).not.toBe(renderSvg(c, fonts, { bounce: 0 }));
 		expect(renderSvg(c, fonts, { bounce: 2 })).toBe(renderSvg(c, fonts, { bounce: 0 }));
+	});
+});
+
+describe("legibility", () => {
+	const long = thread({ projectTitle: "orchestrator", title: "Menu bar clock thing" });
+	const o = { now, blink: true, animate: true };
+	const set: KeyFace[] = [
+		...(["APPROVE", "ASK", "FAILED", "DONE", "WORKING", "IDLE"] as const).map((state) => threadFace({ ...long, state }, opts)),
+		projectFace({ projectId: "p", title: "orchestrator", count: 12, top: long }, o),
+		armedFace("orchestrator", 1), armedFace("atlas", 0.33),
+		promptFace("Run all the tests", "orchestrator"), promptFace("x", null),
+		...(["MORE", "NEXT", "CLEAR", "PROJECTS", "BACK", "ALL", "STOP", "PROMPTS"] as const).flatMap((k) => [
+			controlFace(k, "page 1/2"), controlFace(k, "orchestrator".slice(0, 8)),
+		]),
+		flashFace("SENT", "orchestr"), flashFace("QUEUED", "queued"), flashFace("REFUSED", "changed"),
+		statusFace("OFFLINE"), statusFace("UPDATE", "2"), statusFace("STALE", "45s"), statusFace("SIGN IN"), statusFace("T3"),
+		targetFace(long, now), targetFace(null, now),
+		liveFace(liveLines({ waiting: 12, done: 3, working: 100 })), liveFace(null, "OFFLINE"),
+	];
+	it("text fits its box in every builder", () => {
+		for (const f of set) {
+			const ctx = JSON.stringify(f);
+			if (f.lines) {
+				expect(fonts.advance(f.lines.top, 700, 20), ctx).toBeLessThanOrEqual(118);
+				expect(fonts.advance(f.lines.bottom, 500, 20), ctx).toBeLessThanOrEqual(118);
+			}
+			if (f.footer) expect(fonts.advance(f.footer.text, 700, 22), ctx).toBeLessThanOrEqual(f.badge ? 88 : 116);
+			if (f.band) expect(fonts.advance(f.band.word, 800, 20, 0.04), ctx).toBeLessThanOrEqual(93);
+			f.counts?.lines.forEach((l) => expect(fonts.advance(l, 700, 21), ctx).toBeLessThanOrEqual(118));
+		}
 	});
 });

@@ -1,4 +1,4 @@
-import { fit, formatAge, formatClock } from "../core/format.js";
+import { cut, fit, formatAge, formatClock } from "../core/format.js";
 import type { ProjectKey } from "../core/projects.js";
 import type { DeckState, DerivedThread } from "../core/types.js";
 import type { KeyFace } from "./face.js";
@@ -71,7 +71,7 @@ export function projectFace(p: ProjectKey, o: { now: number; blink: boolean; ani
 	const face: KeyFace = {
 		border: s.border,
 		band: s.band,
-		lines: { top: fit(p.title), bottom: `${p.count} ${p.count === 1 ? "thread" : "threads"}`, ...lineColors(s.dim) },
+		lines: { top: fit(p.title), bottom: cut(`${p.count} ${p.count === 1 ? "thread" : "threads"}`, 9), ...lineColors(s.dim) },
 		footer: { text: threadFooter(t, o.now), color: C.footerText },
 		anim: s.anim,
 	};
@@ -148,7 +148,7 @@ export function controlFace(
 		case "STOP": symbol = "stop"; break;
 		case "PROMPTS": symbol = "lines"; break;
 	}
-	const band: Band = { word: kind, symbol, bg: null, fg: bandFg, rule: true };
+	const band: Band = { word: kind === "PROJECTS" ? "PROJECT" : kind, symbol, bg: null, fg: bandFg, rule: true };
 	if (o.dim) {
 		band.opacity = 0.55;
 		bigColor = C.idleBorder;
@@ -168,7 +168,7 @@ export function armedFace(target: string, bar: 1 | 0.67 | 0.33): KeyFace {
 		fill: C.attentionBg,
 		band: { word: "ARMED", symbol: "stop", bg: null, fg: C.attentionInk, rule: false },
 		big: { symbol: "stop", color: C.attentionInk },
-		footer: { text: `to ${fit(target)}`, color: C.attentionInk },
+		footer: { text: `to ${cut(target, 5)}`, color: C.attentionInk },
 		bar,
 		anim: null,
 	};
@@ -217,7 +217,7 @@ export function promptFace(text: string, targetProject: string | null): KeyFace 
 		band: { word: "PROMPT", symbol: "lines", ...BAND_PLAIN },
 		lines: {
 			top: fit(text),
-			bottom: targetProject ? fit(`to ${targetProject}`) : "",
+			bottom: targetProject ? `to ${cut(targetProject, 6)}` : "",
 			...lineColors(false),
 		},
 		anim: null,

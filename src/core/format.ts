@@ -1,6 +1,11 @@
-export function fit(s: string): string {
+/** At most n characters: longer strings keep the first n-1 and an ellipsis. */
+export function cut(s: string, n: number): string {
 	const chars = Array.from(s);
-	return chars.length > 9 ? chars.slice(0, 8).join("") + "…" : s;
+	return chars.length > n ? chars.slice(0, n - 1).join("") + "…" : s;
+}
+
+export function fit(s: string): string {
+	return cut(s, 9);
 }
 
 export function formatAge(sinceIso: string, now: number): string {

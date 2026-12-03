@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fit, formatAge, formatClock } from "../../src/core/format.js";
+import { cut, fit, formatAge, formatClock } from "../../src/core/format.js";
 
 describe("format", () => {
 	it("fit truncates strings over 9 chars", () => {
@@ -18,5 +18,14 @@ describe("format", () => {
 	});
 	it("formatClock", () => {
 		expect(formatClock("2026-12-03T14:05:00Z", "UTC")).toBe("14:05");
+	});
+});
+
+describe("cut", () => {
+	it("keeps n chars, else n-1 plus an ellipsis", () => {
+		expect(cut("atlas", 5)).toBe("atlas");
+		expect(cut("orchestrator", 5)).toBe("orch…");
+		expect(cut("orchestrator", 6)).toBe("orche…");
+		expect(cut("日本語日本語", 4)).toBe("日本語…");
 	});
 });
