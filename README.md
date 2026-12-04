@@ -1,6 +1,6 @@
 # T3 Deck
 
-A [Stream Deck](https://www.elgato.com/ch/en/p/stream-deck) plugin that shows which [T3 Code](https://t3.code) threads need you and takes you there.
+A [Stream Deck](https://www.elgato.com/ch/en/p/stream-deck) plugin that shows which [T3 Code](https://t3.codes) threads need you and takes you there.
 
 Each thread gets a key, ordered by urgency: approvals and questions first, then failed, finished, working and idle threads. A key shows the project, the thread title, how long it has waited and the agent's badge. Press a key to open that thread in T3 Code. From the deck you can also stop a run and send a saved prompt.
 
