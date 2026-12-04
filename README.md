@@ -1,0 +1,117 @@
+# T3 Deck
+
+A Stream Deck plugin that shows which T3 Code threads need you and takes you there. Built for the Stream Deck MK.2 (15 keys).
+
+Each thread gets a key, ordered by urgency: approvals and questions first, then finished, failed, working and idle threads. A key shows the project, the thread title, how long it has waited and the agent's badge. Press a key to open that thread in T3 Code. From the deck you can also stop a run and send a saved prompt.
+
+The plugin is not in the Elgato Marketplace. Install it from this repository as described below.
+
+## Requirements
+
+- macOS 13 or later
+- Stream Deck app 7.1 or later. It runs the plugin on its own bundled Node.js 24.
+- T3 Code 0.1.13 or later, running on the same Mac, with the `t3` command-line tool installed (default location `~/.local/bin/t3`). The plugin speaks T3's orchestration protocol 2. If T3 Code moves to a version the plugin doesn't understand, the keys show **UPDATE**.
+- Node.js 20 or later and git, to build the plugin
+
+## Install
+
+```bash
+git clone https://github.com/carloe/t3-deck.git
+cd t3-deck
+npm ci
+npm run build
+npx streamdeck link com.relaunch.t3-deck.sdPlugin
+```
+
+Then quit and reopen the Stream Deck app. It only picks up a newly linked plugin when it starts. **T3 Deck** then appears as a category in the action list.
+
+`streamdeck link` installs the plugin as a link to this folder, so keep the clone where it is. To install a standalone copy instead, run `npm run pack` and double-click `dist/com.relaunch.t3-deck.streamDeckPlugin`. A copy installed that way doesn't change when you pull updates.
+
+### Update
+
+```bash
+git pull
+npm ci
+npm run build
+npx streamdeck restart com.relaunch.t3-deck
+```
+
+### Uninstall
+
+Remove the plugin in Stream Deck → Settings → Plugins, or run `npx streamdeck unlink com.relaunch.t3-deck`. Then revoke the "Stream Deck" session in T3 Code's sessions list.
+
+## Set up the keys
+
+The plugin doesn't come with a profile. Lay out a page on the MK.2 like this:
+
+| | | | | |
+|---|---|---|---|---|
+| Thread slot | Thread slot | Thread slot | Thread slot | Thread slot |
+| Thread slot | Thread slot | Thread slot | Thread slot | Thread slot |
+| Next | Projects | Stop | Prompts | Live |
+
+Thread slots take their place from where they sit: the 10 keys of the top two rows are slots 1 to 10. A slot placed in the bottom row stays blank. With more than 10 threads, the 10th key becomes **MORE** and pages through the rest.
+
+| Key | What it does |
+|---|---|
+| **Thread slot** | Shows a thread by urgency. Press to open it in T3 Code; that thread becomes the *selected* thread (white border). |
+| **Next** | Opens the thread that has waited longest. In its settings, choose whether that counts every thread that needs you or only approvals. |
+| **Projects** | Switches the slots to one key per project. Press a project to show only its threads; press **ALL** to show everything again. |
+| **Stop** | Stops the selected thread's run. Press once to arm it (an orange bar counts down 3 seconds), then press again to confirm. It refuses if the thread changed in between. |
+| **Prompts** | Shows your saved prompts on the slot keys. Press one to send it to the selected thread. |
+| **Live** | Counts threads waiting on you, finished and working. Press to bring T3 Code to the front. |
+
+## Sign in
+
+The first time the plugin runs, it signs itself in to T3 Code. It runs `t3 auth session issue` to create a session labelled "Stream Deck", which can read threads, stop runs and send prompts. The session lasts 30 days and renews itself. You can revoke it in T3 Code at any time.
+
+Click any T3 Deck key to see the connection and sign-in status in its settings panel. If sign-in fails, the keys show **SIGN IN**. Check that the **t3 command** setting points at your `t3` binary, or paste a token from `t3 auth session issue --token-only` into **Paste a sign-in token instead**.
+
+The token lives in the plugin's global settings, never in per-key settings, so it isn't included when you export a profile.
+
+## Settings
+
+Every key's settings panel shows the same shared settings:
+
+- **Show:** whether working threads and idle threads get keys. Threads that need you always get one.
+- **Motion:** blinking for approvals and questions, and animation for working threads
+- **Prompts:** one prompt per line; the first nine appear on the deck
+- **t3 command** and **T3 home:** where to find the `t3` tool and T3 Code's data folder (defaults `~/.local/bin/t3` and `~/.t3`)
+
+## Known limitations
+
+- macOS only, and only against T3 Code on the same machine
+- Stop and Prompts use command details that have not yet been checked against a live T3 Code (see `src/backend/t3/verified.ts`). Try them on a throwaway thread first.
+- A prompt to a thread that is still working is refused rather than queued, so it can never clear a pending approval.
+
+## Troubleshooting
+
+- **OFFLINE:** T3 Code isn't running, or the plugin can't find it. The plugin reads `~/.t3/userdata/server-runtime.json`; change **T3 home** if your data lives elsewhere. Press **Reconnect** in the settings panel to retry immediately.
+- **STALE:** nothing arrived from T3 Code for 20 seconds. The plugin drops the connection and reconnects on its own.
+- **Logs:** `~/Library/Logs/ElgatoStreamDeck/com.relaunch.t3-deck*.log`. The plugin never writes tokens or connection URLs to them.
+
+## Development
+
+```bash
+npm test               # unit tests (Vitest); they replay recorded T3 messages, no live server needed
+npm run typecheck
+npm run watch          # rebuild and restart the plugin on every change
+npm run render:samples # every key face as SVG/PNG in out/samples/index.html
+npx streamdeck validate com.relaunch.t3-deck.sdPlugin
+```
+
+How the code is laid out:
+
+- `src/backend/`: the T3 connection behind a small `Backend` interface. It covers server discovery, sign-in and the WebSocket RPC client.
+- `src/core/`: pure logic, where nearly all the tests are. It turns the shell stream into thread states, places threads on keys, and handles presses and their guards.
+- `src/render/`: draws each key as an SVG, with text turned into paths from the bundled JetBrains Mono.
+- `src/actions/`: thin Stream Deck action classes.
+- `com.relaunch.t3-deck.sdPlugin/`: the manifest, icons, fonts and settings panels.
+
+`scripts/record-shell.mjs` and `scripts/t3-command-check.mjs` are dev-only tools. They record live T3 messages into `test/fixtures/`, using a short-lived session that they revoke on exit. Recordings contain your thread titles and paths, so scrub them before committing.
+
+Design documents are in `docs/`: the original brief and protocol notes in `docs/design/`, and the design spec and implementation plan in `docs/superpowers/`.
+
+## Credits
+
+JetBrains Mono, under the SIL Open Font License (`com.relaunch.t3-deck.sdPlugin/fonts/OFL.txt`). sdpi-components by Corsair Memory Inc. and contributors.

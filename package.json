@@ -9,7 +9,8 @@
         "test": "vitest run",
         "typecheck": "tsc --noEmit",
         "render:samples": "tsx scripts/render-samples.ts",
-        "icons": "tsx scripts/make-icons.ts"
+        "icons": "tsx scripts/make-icons.ts",
+        "pack": "npm run build && streamdeck pack com.relaunch.t3-deck.sdPlugin --output dist --force"
     },
     "devDependencies": {
         "@elgato/cli": "^1.10.6",

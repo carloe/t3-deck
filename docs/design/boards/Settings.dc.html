@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>T3 deck settings and tooltips</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0B0D10}
+select:focus-visible,input:focus-visible,textarea:focus-visible,a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid #9CC4FF;outline-offset:2px}
+a{color:#8FCBFF}a:hover{color:#C8DDFF}
+</style>
+</helmet>
+<div style="width:1312px;height:1080px;box-sizing:border-box;padding:48px 56px;background:#0B0D10;color:#E6E9EF;font-family:Inter,system-ui,sans-serif;display:flex;flex-direction:column;gap:28px">
+
+<div style="display:flex;flex-direction:column;gap:8px">
+<h1 style="margin:0;font-size:30px;font-weight:700;letter-spacing:-.01em">Settings</h1>
+<p style="margin:0;font-size:14px;line-height:1.5;color:#9AA2B1;max-width:80ch">Shown in Stream Deck below the deck when you select a T3 key. The top part belongs to that key alone; the bottom part is shared by every T3 key. Every change applies at once, with no Save button. There is nothing to set up: the plugin finds T3 Code on this Mac and signs itself in.</p>
+</div>
+
+<div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:40px">
+<sc-for list="{{panels}}" as="p" hint-placeholder-count="2">
+<div style="display:flex;flex-direction:column;gap:10px">
+<span style="font-size:13px;font-weight:600;color:#8B93A3">{{p.label}}</span>
+<div style="background:#1E2024;border:1px solid #2C2F36;border-radius:12px;padding:20px 24px;display:grid;grid-template-columns:130px minmax(0, 1fr);gap:14px 16px;align-items:center;font-size:13px">
+<span style="grid-column:1 / -1;font-size:14px;font-weight:700">{{p.keyTitle}}</span>
+<sc-if value="{{p.isNext}}" hint-placeholder-val="{{ true }}">
+<span style="color:#9AA2B1;text-align:right;align-self:start;padding-top:2px">Needs you</span>
+<span style="display:flex;flex-direction:column;gap:8px;color:#C9D0DC">
+<label style="display:flex;align-items:center;gap:6px"><input type="radio" name="{{p.radio}}"> Approvals and questions only</label>
+<label style="display:flex;align-items:center;gap:6px"><input type="radio" name="{{p.radio}}" checked> Then failed and finished threads</label>
+</span>
+</sc-if>
+<sc-if value="{{p.isSlot}}" hint-placeholder-val="{{ false }}">
+<span style="grid-column:1 / -1;font-size:13px;line-height:1.5;color:#9AA2B1">Nothing to set. Its place on the deck decides which thread it shows.</span>
+</sc-if>
+
+<span style="grid-column:1 / -1;border-top:1px solid #2C2F36;margin:6px 0 0"></span>
+<span style="grid-column:1 / -1;display:flex;align-items:baseline;justify-content:space-between;gap:12px"><span style="font-size:14px;font-weight:700">All T3 keys</span><span style="font-size:12px;color:#8B93A3">{{p.sharedNote}}</span></span>
+
+<span style="color:#9AA2B1;text-align:right">Connection</span>
+<span style="display:flex;align-items:center;justify-content:space-between;gap:12px;color:#C9D0DC">
+<span style="display:flex;align-items:center;gap:8px;min-width:0"><svg style="width:14px;height:14px;flex:none;color:#5ED39A" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>T3 Code 0.1.13 on this Mac</span>
+<button type="button" style="flex:none;background:#2A2D33;color:#E6E9EF;border:1px solid #3A3E46;border-radius:6px;padding:4px 10px;font:13px Inter,system-ui,sans-serif;cursor:pointer">Reconnect</button>
+</span>
+<span style="color:#9AA2B1;text-align:right;align-self:start;padding-top:2px">Sign-in</span>
+<span style="display:flex;flex-direction:column;gap:4px;color:#C9D0DC">
+<span>“Stream Deck”, can read threads only</span>
+<span style="font-size:12px;color:#7E8796">Renews by itself. Revoke it in T3 Code’s sessions list at any time.</span>
+</span>
+<span style="color:#9AA2B1;text-align:right">Show</span>
+<span style="display:flex;gap:20px;color:#C9D0DC"><label style="display:flex;align-items:center;gap:6px"><input type="checkbox" checked> Working threads</label><label style="display:flex;align-items:center;gap:6px"><input type="checkbox"> Idle threads</label></span>
+<span style="color:#9AA2B1;text-align:right">Motion</span>
+<span style="display:flex;gap:20px;flex-wrap:wrap;color:#C9D0DC"><label style="display:flex;align-items:center;gap:6px"><input type="checkbox" checked> Blink approvals and questions</label><label style="display:flex;align-items:center;gap:6px"><input type="checkbox" checked> Animate working threads</label></span>
+<label for="{{p.promptsId}}" style="color:#9AA2B1;text-align:right;align-self:start;padding-top:6px">Prompts</label>
+<span style="display:flex;flex-direction:column;gap:6px">
+<textarea id="{{p.promptsId}}" rows="3" style="background:#2A2D33;color:#E6E9EF;border:1px solid #3A3E46;border-radius:6px;padding:6px 8px;font:13px/1.45 Inter,system-ui,sans-serif;resize:none">continue
+run tests
+review diff</textarea>
+<span style="font-size:12px;color:#7E8796">One per line. Never sent to a thread with an approval or question waiting.</span>
+</span>
+<span></span>
+<details style="color:#C9D0DC">
+<summary style="cursor:pointer;color:#9AA2B1">Advanced</summary>
+<span style="display:grid;grid-template-columns:110px minmax(0, 1fr);gap:10px 12px;align-items:center;margin-top:10px">
+<label for="{{p.cliId}}" style="color:#9AA2B1">t3 command</label>
+<input id="{{p.cliId}}" value="~/.local/bin/t3" style="background:#2A2D33;color:#E6E9EF;border:1px solid #3A3E46;border-radius:6px;padding:5px 8px;font:13px Inter,system-ui,sans-serif">
+<label for="{{p.homeId}}" style="color:#9AA2B1">T3 home</label>
+<input id="{{p.homeId}}" value="~/.t3" style="background:#2A2D33;color:#E6E9EF;border:1px solid #3A3E46;border-radius:6px;padding:5px 8px;font:13px Inter,system-ui,sans-serif">
+<span></span>
+<a href="#" style="font-size:13px">Paste a sign-in token instead</a>
+</span>
+</details>
+<span></span>
+<a href="#" style="font-size:13px">How the deck chooses threads</a>
+</div>
+</div>
+</sc-for>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:14px;border-top:1px solid #23262D;padding-top:24px">
+<h2 style="margin:0;font-size:20px;font-weight:700">Tooltips in the action list</h2>
+<dl style="margin:0;display:grid;grid-template-columns:repeat(3, 110px minmax(0, 1fr));gap:12px 16px;font-size:14px;line-height:1.45">
+<dt style="font-weight:600">Thread slot</dt><dd style="margin:0;color:#C9D0DC">Shows a T3 Code thread by urgency; press to open it.</dd>
+<dt style="font-weight:600">Next</dt><dd style="margin:0;color:#C9D0DC">Opens the thread that has waited longest.</dd>
+<dt style="font-weight:600">Projects</dt><dd style="margin:0;color:#C9D0DC">Switches the slots to one key per project.</dd>
+<dt style="font-weight:600">Stop</dt><dd style="margin:0;color:#C9D0DC">Stops the selected thread’s run on a second press.</dd>
+<dt style="font-weight:600">Prompts</dt><dd style="margin:0;color:#C9D0DC">Sends a saved prompt to the selected thread.</dd>
+<dt style="font-weight:600">Live</dt><dd style="margin:0;color:#C9D0DC">Shows how many threads wait on you, finished and are working.</dd>
+</dl>
+<p style="margin:0;font-size:13px;line-height:1.5;color:#7E8796">Everything a key does can also be done in T3 Code itself, so the deck is a faster way in, never the only one.</p>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1312,"height":1080}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      panels: [
+        { label: 'With the Next key selected', keyTitle: 'This key: Next', isNext: true, isSlot: false, radio: 'next-scope-a', sharedNote: 'Changes here apply to every T3 key', promptsId: 'prompts-a', cliId: 'cli-a', homeId: 'home-a' },
+        { label: 'With a thread slot selected', keyTitle: 'This key: Thread slot', isNext: false, isSlot: true, radio: 'next-scope-b', sharedNote: 'Same values as on every T3 key', promptsId: 'prompts-b', cliId: 'cli-b', homeId: 'home-b' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

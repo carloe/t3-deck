@@ -8,3 +8,13 @@ out/
 
 # Controller workspace
 .superpowers/
+
+# Packaged plugin (npm run pack)
+dist/
+*.streamDeckPlugin
+
+# Throwaway spike client, kept locally only
+reference/
+
+# macOS
+.DS_Store

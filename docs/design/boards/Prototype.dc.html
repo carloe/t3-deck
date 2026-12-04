@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>T3 deck prototype</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0B0D10}
+@keyframes sdblink{0%,49%{opacity:1}50%,100%{opacity:.3}}
+@keyframes sddraw{from{stroke-dashoffset:30}to{stroke-dashoffset:0}}
+@keyframes sdpop{0%{transform:scale(1)}40%{transform:scale(1.18)}100%{transform:scale(1)}}
+.blink{animation:sdblink 1s steps(1) infinite}
+.draw{stroke-dasharray:30;animation:sddraw .45s ease-out both}
+.pop{animation:sdpop .4s ease-out}
+@keyframes sddrain{from{width:100%}to{width:0}}
+.drain{animation:sddrain 3s steps(3,end) forwards}
+@keyframes sdwave{0%{opacity:1;transform:translateY(-2.2px)}25%,100%{opacity:.4;transform:none}}
+.wdot{opacity:.4;animation:sdwave 1.2s step-end infinite}
+.wdot.d2{animation-delay:.3s}
+.wdot.d3{animation-delay:.6s}
+.key{cursor:pointer}
+.key:active{transform:scale(.97)}
+.key:focus-visible,.txtbtn:focus-visible{outline:2px solid #9CC4FF;outline-offset:3px}
+@media (prefers-reduced-motion: reduce){.blink,.draw,.pop,.wdot{animation:none}.wdot{opacity:1}.key:active{transform:none}}
+</style>
+</helmet>
+<div style="width:1312px;height:820px;box-sizing:border-box;padding:48px 56px;background:#0B0D10;color:#E6E9EF;font-family:Inter,system-ui,sans-serif;display:flex;gap:56px">
+
+<div style="width:704px;display:flex;flex-direction:column;gap:20px">
+<div style="display:flex;align-items:baseline;justify-content:space-between">
+<h1 style="margin:0;font-size:30px;font-weight:700;letter-spacing:-.01em">{{modeTitle}}</h1>
+<span style="font-size:13px;color:#8B93A3">Stream Deck MK.2, 15 keys</span>
+</div>
+
+<div style="background:#16181C;border:1px solid #23262D;border-radius:28px;padding:32px;display:grid;grid-template-columns:repeat(5, minmax(0, 1fr));gap:16px;justify-items:center">
+<sc-for list="{{keys}}" as="k" hint-placeholder-count="15">
+<button class="key" onClick="{{k.press}}" aria-label="{{k.aria}}" title="{{k.tip}}" style="{{k.face}}">
+<span class="{{k.bandCls}}" style="{{k.band}}">
+<sc-if value="{{k.plainIcon}}" hint-placeholder-val="{{ true }}">
+<svg style="width:20em;height:20em;flex:none" viewBox="0 0 24 24" aria-hidden="true"><path class="{{k.iconCls}}" d="{{k.icon}}" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+</sc-if>
+<sc-if value="{{k.isWorking}}" hint-placeholder-val="{{ false }}">
+<svg style="width:20em;height:20em;flex:none;overflow:visible" viewBox="0 0 24 24" aria-hidden="true"><circle class="{{k.dot1}}" cx="6" cy="12" r="1.7" fill="currentColor"/><circle class="{{k.dot2}}" cx="12" cy="12" r="1.7" fill="currentColor"/><circle class="{{k.dot3}}" cx="18" cy="12" r="1.7" fill="currentColor"/></svg>
+</sc-if>
+<span style="font-size:20em;font-weight:800;letter-spacing:.04em;line-height:1;white-space:nowrap">{{k.word}}</span>
+</span>
+<sc-if value="{{k.hasName}}" hint-placeholder-val="{{ true }}">
+<span style="position:absolute;left:14em;right:12em;top:47em;overflow:hidden;display:flex;flex-direction:column;gap:4em">
+<span style="{{k.nameStyle}}">{{k.name}}</span>
+<span style="{{k.subStyle}}">{{k.sub}}</span>
+</span>
+</sc-if>
+<sc-if value="{{k.hasBig}}" hint-placeholder-val="{{ false }}">
+<span class="{{k.bigCls}}" style="position:absolute;left:14em;top:46em;width:44em;height:44em;display:block"><svg style="width:100%;height:100%" viewBox="0 0 24 24" aria-hidden="true"><path d="{{k.big}}" fill="none" stroke="{{k.bigColor}}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+</sc-if>
+<sc-if value="{{k.hasCounts}}" hint-placeholder-val="{{ false }}">
+<span style="position:absolute;left:14em;top:48em;display:flex;flex-direction:column;gap:4em">
+<span style="font-size:21em;font-weight:700;line-height:1.1;color:#FFB877">{{k.c1}}</span>
+<span style="font-size:21em;font-weight:700;line-height:1.1;color:#8FCBFF">{{k.c2}}</span>
+<span style="font-size:21em;font-weight:700;line-height:1.1;color:#9AA2B1">{{k.c3}}</span>
+</span>
+</sc-if>
+<span style="position:absolute;left:14em;right:12em;bottom:12em;display:flex;align-items:center;justify-content:space-between;gap:6em">
+<span style="{{k.metaStyle}}">{{k.meta}}</span>
+<sc-if value="{{k.hasBadge}}" hint-placeholder-val="{{ false }}">
+<span style="flex:none;width:24em;height:24em;box-sizing:border-box;border:2em solid #3A4150;border-radius:6em;display:flex;align-items:center;justify-content:center"><span style="font-size:14em;font-weight:800;line-height:1;color:#C3CAD6">{{k.badge}}</span></span>
+</sc-if>
+</span>
+<sc-if value="{{k.hasBar}}" hint-placeholder-val="{{ false }}">
+<span class="{{k.barCls}}" style="{{k.barStyle}}"></span>
+</sc-if>
+</button>
+</sc-for>
+</div>
+
+<div style="display:flex;align-items:center;gap:12px;background:#111317;border:1px solid #23262D;border-radius:12px;padding:12px 16px;font-family:'JetBrains Mono',monospace;font-size:13px;color:#B8C0CE">
+<span style="color:#5E6675;white-space:nowrap">T3 Code</span>
+<span>{{log}}</span>
+</div>
+</div>
+
+<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:24px;padding-top:4px">
+<sc-if value="{{isHome}}" hint-placeholder-val="{{ true }}">
+<p style="margin:0;font-size:15px;line-height:1.55;color:#C9D0DC">T3 Code threads in the order they need you: approvals and questions (longest wait first), then failed, then finished but unopened, then working, then idle. Settled and snoozed threads stay off the deck. A key keeps its place until its state changes.</p>
+</sc-if>
+<sc-if value="{{isProj}}" hint-placeholder-val="{{ false }}">
+<p style="margin:0;font-size:15px;line-height:1.55;color:#C9D0DC">One key per T3 project, most urgent first. Each shows its most urgent thread; press to show only that project’s threads.</p>
+</sc-if>
+<sc-if value="{{isTmpl}}" hint-placeholder-val="{{ false }}">
+<p style="margin:0;font-size:15px;line-height:1.55;color:#C9D0DC">Saved prompts for the selected thread. None is sent while it has an approval or question waiting: in a Claude thread a message would decline the approval.</p>
+</sc-if>
+
+<div style="display:flex;flex-direction:column;gap:10px">
+<span style="font-size:13px;font-weight:600;color:#8B93A3">States</span>
+<sc-for list="{{legend}}" as="l" hint-placeholder-count="6">
+<div style="display:flex;align-items:center;gap:12px;font-size:14px;color:#C9D0DC">
+<span style="{{l.chip}}"><svg style="width:14px;height:14px" viewBox="0 0 24 24" aria-hidden="true"><path d="{{l.icon}}" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+<span><b style="color:#E6E9EF;font-weight:600">{{l.name}}</b> {{l.text}}</span>
+</div>
+</sc-for>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px">
+<span style="font-size:13px;font-weight:600;color:#8B93A3">Presses</span>
+<p style="margin:0;font-size:14px;line-height:1.55;color:#C9D0DC">Tap a slot to open that thread in T3 Code; opening a finished or failed thread counts as seen. Next opens whoever has waited longest. Stop ends the selected thread’s run only on a second press within 3 seconds, and not at all if the thread changed in between.</p>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;border-top:1px solid #23262D;padding-top:20px">
+<span style="font-size:13px;font-weight:600;color:#8B93A3">Try it</span>
+<button class="txtbtn" onClick="{{resolve}}" style="align-self:flex-start;background:#16181C;color:#E6E9EF;border:1px solid #3A4150;border-radius:8px;padding:8px 14px;font:500 14px Inter,system-ui,sans-serif;cursor:pointer">Simulate answering the selected thread in T3 Code</button>
+<p style="margin:0;font-size:13px;line-height:1.5;color:#7E8796">Answer the waiting threads and open the finished and failed ones to see the queue empty out. Projects come from your T3 Code; titles and times are sample data.</p>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"blink":{"editor":"boolean","default":true},"animateWorking":{"editor":"boolean","default":true},"$preview":{"width":1312,"height":820}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = {
+      mode: 'home', filter: null, sel: 't1', armed: false, justDone: null, popNext: 0,
+      log: 'connected to T3 Code 0.1.13 on 127.0.0.1:3773, 11 of 68 threads shown, 3 waiting',
+      threads: [
+        { id: 't1', proj: 'atlas', title: 'Window ordering', badge: 'C', st: 'approve', t: '6m', w: 6 },
+        { id: 't2', proj: 'compiler', title: 'Remote llama monitor', badge: 'C', st: 'ask', t: '2m', w: 2 },
+        { id: 't3', proj: 'dashboard', title: 'Key renderer', badge: 'X', st: 'failed', t: '4m', w: 4 },
+        { id: 't4', proj: 'atlas-web', title: 'Max-width layout', badge: 'C', st: 'done', t: '1m', w: 1 },
+        { id: 't5', proj: 'relay', title: 'Cleanup audit', badge: 'X', st: 'done', t: '9m', w: 9 },
+        { id: 't6', proj: 'atlas', title: 'Duotone settings', badge: 'C', st: 'working', t: '14m', w: 14 },
+        { id: 't7', proj: 'prism', title: 'Test coverage', badge: 'C', st: 'working', t: '3m', w: 3 },
+        { id: 't8', proj: 'orchestrator', title: 'Menu bar clock', badge: 'C', st: 'working', t: '22m', w: 22 },
+        { id: 't9', proj: 'compiler', title: 'HIG review', badge: 'C', st: 'idle', t: '1h', w: 60 },
+        { id: 't10', proj: 'atlas', title: 'Privacy policy', badge: 'C', st: 'idle', t: '2h', w: 120 },
+        { id: 't11', proj: 'relay', title: 'Rate limits', badge: 'X', st: 'idle', t: '3h', w: 180 }
+      ]
+    };
+  }
+  setThread(id, patch) {
+    this.setState({ threads: this.state.threads.map((a) => (a.id === id ? Object.assign({}, a, patch) : a)) });
+  }
+  renderVals() {
+    const blink = this.props.blink ?? true;
+    const animate = this.props.animateWorking ?? true;
+    const SIZE = 120;
+    const I = {
+      alert: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 7.5v5.5M12 16.5v.5',
+      ask: 'M4 5h16v11h-9l-5 4v-4H4zM9 10.5h.01M12 10.5h.01M15 10.5h.01',
+      cross: 'M6 6l12 12M18 6L6 18',
+      check: 'M5 12.5l4.5 4.5L19 7',
+      dots: 'M6 12h.01M12 12h.01M18 12h.01',
+      moon: 'M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z',
+      next: 'M4 12h12M11 6l6 6-6 6',
+      grid: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+      lines: 'M4 6h16M4 12h11M4 18h7',
+      stop: 'M8 3h8l5 5v8l-5 5H8l-5-5V8zM9 9l6 6M15 9l-6 6',
+      more: 'M7 6l6 6-6 6M13 6l6 6-6 6',
+      pulse: 'M3 12h4l2-5 4 10 2-5h6',
+      target: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6z'
+    };
+    const ST = {
+      approve: { bg: '#FF9F43', fg: '#1C1105', word: 'APPROVE', icon: I.alert },
+      ask: { bg: '#FF9F43', fg: '#1C1105', word: 'ASK', icon: I.ask },
+      failed: { bg: '#3A1717', fg: '#FF8A8A', word: 'FAILED', icon: I.cross, border: '#7A2E2E' },
+      done: { bg: '#5AB8FF', fg: '#04131F', word: 'DONE', icon: I.check },
+      working: { bg: '#2F3541', fg: '#C3CAD6', word: 'WORKING', icon: I.dots },
+      idle: { bg: 'transparent', fg: '#8B93A3', word: 'IDLE', icon: I.moon, line: true }
+    };
+    const needsYou = (a) => a.st === 'approve' || a.st === 'ask';
+    const waits = (a) => needsYou(a) || (a.st === 'failed' && !a.seen);
+    const bucket = (a) => (needsYou(a) ? 0 : a.st === 'failed' ? (a.seen ? 4 : 1) : a.st === 'done' ? 2 : a.st === 'working' ? 3 : 4);
+    const all = this.state.threads.slice().sort((a, b) => bucket(a) - bucket(b) || (bucket(a) <= 2 ? b.w - a.w : a.w - b.w));
+    const mode = this.state.mode;
+    const filter = this.state.filter;
+    const shown = filter ? all.filter((a) => a.proj === filter) : all;
+    const sel = all.find((a) => a.id === this.state.sel) || all[0];
+    const fit = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+
+    const key = (o) => {
+      const s = o.st ? ST[o.st] : null;
+      const bandBg = o.bandBg || (s ? s.bg : 'transparent');
+      const bandFg = o.bandFg || (s ? s.fg : '#8B93A3');
+      const lineUnder = !s || s.line;
+      const border = o.sel ? '#E6E9EF' : o.border || (s && s.border && !o.seen ? s.border : o.st === 'idle' || o.seen ? '#3A4150' : '#23262D');
+      return {
+        press: o.press, aria: o.aria, tip: o.tip || '',
+        face: 'position:relative;width:' + SIZE + 'px;height:' + SIZE + 'px;font-size:' + (SIZE / 144) + 'px;box-sizing:border-box;border-radius:14px;padding:0;overflow:hidden;cursor:pointer;text-align:left;font-family:"JetBrains Mono",ui-monospace,monospace;background:' + (o.fill || '#08090B') + ';color:#F2F4F8;border:3em solid ' + (o.fill || border),
+        band: 'position:absolute;left:0;right:0;top:0;height:36em;display:flex;align-items:center;gap:7em;padding:0 12em;box-sizing:border-box;background:' + bandBg + ';color:' + bandFg + (lineUnder && !o.fill ? ';border-bottom:2em solid #23262D' : '') + (o.seen ? ';opacity:.55' : ''),
+        bandCls: o.blinkBand ? 'blink' : '',
+        icon: o.icon || (s ? s.icon : ''), iconCls: o.drawIcon ? 'draw' : '',
+        isWorking: o.st === 'working' && !o.icon, plainIcon: !(o.st === 'working' && !o.icon), dot1: animate ? 'wdot' : '', dot2: animate ? 'wdot d2' : '', dot3: animate ? 'wdot d3' : '',
+        word: o.word || (s ? s.word : ''),
+        hasName: !!o.name, name: o.name ? fit(o.name, 9) : '', sub: o.sub ? fit(o.sub, 9) : '',
+        nameStyle: 'display:block;font-size:20em;font-weight:700;line-height:1.1;white-space:nowrap;color:' + (o.dim ? '#9AA2B1' : '#F2F4F8'),
+        subStyle: 'display:block;font-size:20em;font-weight:500;line-height:1.1;white-space:nowrap;color:' + (o.dim ? '#7E8796' : '#B8C0CE'),
+        hasBig: !!o.big, big: o.big || '', bigColor: o.bigColor || 'currentColor', bigCls: o.pop ? 'pop' : '',
+        hasCounts: !!o.counts, c1: o.counts ? o.counts[0] : '', c2: o.counts ? o.counts[1] : '', c3: o.counts ? o.counts[2] : '',
+        meta: o.meta || '', hasBadge: !!o.badge, badge: o.badge || '',
+        metaStyle: 'font-size:22em;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;color:' + (o.metaColor || '#9AA2B1'),
+        hasBar: !!o.bar, barCls: o.bar ? 'drain' : '', barStyle: 'position:absolute;left:0;bottom:0;display:block;height:8em;width:100%;background:' + (o.barColor || '#1C1105') + ';opacity:.35'
+      };
+    };
+    const log = (msg) => this.setState({ log: msg });
+    const open = (a, extra) => {
+      if (a.st === 'done') this.setThread(a.id, { st: 'idle', t: '0m', w: 0 });
+      if (a.st === 'failed') this.setThread(a.id, { seen: true });
+      this.setState(Object.assign({ sel: a.id, log: 'opened ' + a.proj + ' / ' + a.title + ' in T3 Code' + (a.st === 'done' || a.st === 'failed' ? ', marked seen' : '') }, extra || {}));
+    };
+    const blank = () => key({ word: '', meta: '', border: '#16181C', aria: 'Empty slot', press: () => {} });
+    const keys = [];
+
+    if (mode === 'home') {
+      shown.slice(0, 9).forEach((a) => {
+        keys.push(key({
+          st: a.st, name: a.proj, sub: a.title, meta: a.t, badge: a.badge, sel: a.id === sel.id, seen: a.st === 'failed' && a.seen,
+          dim: a.st === 'working' || a.st === 'idle' || (a.st === 'failed' && a.seen),
+          blinkBand: blink && needsYou(a), drawIcon: this.state.justDone === a.id,
+          aria: a.proj + ', ' + a.title + ', ' + ST[a.st].word.toLowerCase() + ' for ' + a.t, tip: 'Opens this thread in T3 Code',
+          press: () => open(a)
+        }));
+      });
+      while (keys.length < 9) keys.push(blank());
+      keys.push(shown.length > 9
+        ? key({ word: 'MORE', icon: I.more, big: I.more, meta: 'page 1/2', aria: 'More threads, next page', tip: 'Shows the next page of threads', press: () => log('page 2 of 2: ' + (shown.length - 9) + ' idle threads') })
+        : blank());
+    }
+
+    if (mode === 'proj') {
+      const names = [];
+      all.forEach((a) => { if (names.indexOf(a.proj) < 0) names.push(a.proj); });
+      names.slice(0, 10).forEach((n) => {
+        const inP = all.filter((a) => a.proj === n);
+        const top = inP[0];
+        keys.push(key({
+          st: top.st, name: n, sub: inP.length + (inP.length === 1 ? ' thread' : ' threads'), meta: top.t, seen: top.st === 'failed' && top.seen,
+          dim: top.st === 'working' || top.st === 'idle', blinkBand: blink && needsYou(top),
+          aria: 'Project ' + n + ', ' + inP.length + ' threads, most urgent ' + top.st, tip: 'Shows only this project’s threads',
+          press: () => this.setState({ mode: 'home', filter: n, log: 'showing ' + n + ' only: ' + inP.length + ' threads' })
+        }));
+      });
+      while (keys.length < 10) keys.push(blank());
+    }
+
+    if (mode === 'tmpl') {
+      ['continue', 'run tests', 'review', 'compact', 'status', 'commit', 'fix lint', 'plan', 'summary'].forEach((t) => {
+        keys.push(key({
+          word: 'PROMPT', icon: I.lines, name: t, sub: 'to ' + sel.proj, meta: '', aria: 'Send prompt ' + t + ' to ' + sel.title, tip: 'Sends this prompt to the selected thread',
+          press: () => log(needsYou(sel) ? 'refused: ' + sel.title + ' has ' + (sel.st === 'ask' ? 'a question' : 'an approval') + ' waiting; a message would answer it' : 'prompt "' + t + '" sent to ' + sel.title + '; the key turns blue when it finishes')
+        }));
+      });
+      keys.push(key({ word: 'TARGET', icon: I.target, name: sel.proj, sub: sel.title, meta: sel.t, badge: sel.badge, sel: true, aria: 'Target thread ' + sel.title, tip: 'Pick a different thread on the home screen', press: () => this.setState({ mode: 'home' }) }));
+    }
+
+    const waiting = all.filter((a) => waits(a) || a.st === 'done');
+    const nextT = waiting.find((a) => a.id !== sel.id) || waiting[0];
+    keys.push(nextT
+      ? key({ word: 'NEXT', icon: I.next, bandFg: '#FFB877', big: I.next, bigColor: '#FF9F43', meta: fit(nextT.proj, 8), border: '#7A4A1E', aria: 'Open ' + nextT.title, tip: 'Opens the thread that has waited longest',
+          press: () => open(nextT, { mode: 'home' }) })
+      : key({ word: 'CLEAR', icon: I.check, bandFg: '#5ED39A', big: I.check, bigColor: '#5ED39A', pop: this.state.popNext > 0, meta: 'nobody', border: '#2A5C44', aria: 'Nobody is waiting on you', tip: 'Opens the thread that has waited longest',
+          press: () => this.setState({ popNext: this.state.popNext + 1, log: 'nobody is waiting on you' }) }));
+    const projWord = mode === 'proj' ? 'BACK' : filter ? 'ALL' : 'PROJECTS';
+    keys.push(key({ word: projWord, icon: I.grid, big: I.grid, meta: mode === 'proj' ? 'home' : filter ? fit(filter, 8) : '7', border: mode === 'proj' || filter ? '#9CC4FF' : null, aria: filter ? 'Show all projects again' : 'Toggle project view', tip: 'Switches the slots to one key per project',
+      press: () => this.setState(filter ? { mode: 'home', filter: null, log: 'all projects' } : { mode: mode === 'proj' ? 'home' : 'proj', log: mode === 'proj' ? 'home: threads by urgency' : 'project view' }) }));
+    keys.push(this.state.armed
+      ? key({ word: 'ARMED', icon: I.stop, fill: '#FF9F43', bandFg: '#1C1105', big: I.stop, bigColor: '#1C1105', meta: 'to ' + fit(sel.proj, 5), metaColor: '#1C1105', bar: true, aria: 'Confirm stopping ' + sel.title, tip: 'Press again to stop the run',
+          press: () => {
+            if (sel.st !== 'working') { this.setState({ armed: false, log: 'refused: ' + sel.title + ' has no run to stop' }); return; }
+            this.setThread(sel.id, { st: 'idle', t: '0m', w: 0 });
+            this.setState({ armed: false, log: 'stopped the run in ' + sel.title + '; it had not changed since you armed it' });
+          } })
+      : key({ word: 'STOP', icon: I.stop, big: I.stop, meta: '2 taps', aria: 'Arm stop for ' + sel.title, tip: 'Stops the selected thread’s run after a second press',
+          press: () => {
+            const token = (this.state.armToken || 0) + 1;
+            this.setState({ armed: true, armToken: token, log: 'armed: press again within 3 seconds to stop ' + sel.title });
+            setTimeout(() => { if (this.state.armed && this.state.armToken === token) this.setState({ armed: false, log: 'disarmed: no second press within 3 seconds' }); }, 3000);
+          } }));
+    keys.push(key({ word: mode === 'tmpl' ? 'BACK' : 'PROMPTS', icon: I.lines, big: I.lines, meta: mode === 'tmpl' ? 'home' : 'v1.5', border: mode === 'tmpl' ? '#9CC4FF' : null, aria: 'Toggle prompt templates', tip: 'Sends a saved prompt to the selected thread',
+      press: () => this.setState({ mode: mode === 'tmpl' ? 'home' : 'tmpl', log: mode === 'tmpl' ? 'home: threads by urgency' : 'prompts for ' + sel.title }) }));
+    const nw = all.filter(waits).length, nd = all.filter((a) => a.st === 'done').length, nk = all.filter((a) => a.st === 'working').length;
+    keys.push(key({ word: 'LIVE', icon: I.pulse, bandFg: '#5ED39A', counts: [nw + ' waiting', nd + ' done', nk + ' working'], aria: nw + ' waiting, ' + nd + ' done, ' + nk + ' working; connected', tip: 'Shows how many threads wait on you, finished and are working',
+      press: () => log('connected to T3 Code 0.1.13, protocol 2, read-only sign-in, last update under a second ago') }));
+
+    const resolve = () => {
+      if (needsYou(sel)) {
+        this.setThread(sel.id, { st: 'working', t: '0m', w: 0 });
+        log((sel.st === 'ask' ? 'answered ' : 'approved ') + sel.title + ' in T3 Code; it is working again');
+        setTimeout(() => {
+          this.setThread(sel.id, { st: 'done', t: '0m', w: 0 });
+          this.setState({ justDone: sel.id, log: sel.title + ' finished' });
+          setTimeout(() => this.setState({ justDone: null }), 900);
+        }, 1600);
+      } else if (sel.st === 'done' || (sel.st === 'failed' && !sel.seen)) {
+        open(sel);
+      } else {
+        log(sel.title + ' is not waiting on you');
+      }
+      const left = all.filter((a) => a.id !== sel.id && (waits(a) || a.st === 'done'));
+      if (left.length === 0 && (sel.st === 'done' || sel.st === 'failed')) this.setState({ popNext: this.state.popNext + 1 });
+    };
+
+    const chip = (bg, fg, outline) => 'width:' + (outline ? 26 : 30) + 'px;height:' + (outline ? 18 : 22) + 'px;border-radius:5px;display:flex;align-items:center;justify-content:center;flex:none;' + (outline ? 'border:2px solid ' + outline + ';' : 'background:' + bg + ';') + 'color:' + fg;
+    const legend = [
+      { name: 'Approve', text: 'a command or edit waits for your OK; blinks', icon: I.alert, chip: chip('#FF9F43', '#1C1105') },
+      { name: 'Ask', text: 'the agent asked you something; blinks', icon: I.ask, chip: chip('#FF9F43', '#1C1105') },
+      { name: 'Failed', text: 'the run ended in an error; dims once opened', icon: I.cross, chip: chip('#3A1717', '#FF8A8A') },
+      { name: 'Done', text: 'finished, not yet opened', icon: I.check, chip: chip('#5AB8FF', '#04131F') },
+      { name: 'Working', text: 'running; its dots ripple, one at a time', icon: I.dots, chip: chip('#2F3541', '#C3CAD6') },
+      { name: 'Idle', text: 'nothing running', icon: I.moon, chip: chip('', '#8B93A3', '#3A4150') }
+    ];
+    const titles = { home: filter ? filter + ': its threads' : 'Who needs you', proj: 'Projects', tmpl: 'Prompts (v1.5)' };
+    return { keys, legend, resolve, log: this.state.log, modeTitle: titles[mode], isHome: mode === 'home', isProj: mode === 'proj', isTmpl: mode === 'tmpl' };
+  }
+}
+</script>
+</body>
+</html>
