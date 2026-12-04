@@ -14,6 +14,13 @@ const sdPlugin = "com.relaunch.t3-deck.sdPlugin";
  */
 const config = {
 	input: "src/plugin.ts",
+	onwarn(warning, warn) {
+		// Third-party noise we can't act on: zod ships misplaced /*@__PURE__*/ comments and an internal import cycle.
+		const inDeps = (id) => typeof id === "string" && id.includes("node_modules");
+		if (warning.code === "INVALID_ANNOTATION" && inDeps(warning.id)) return;
+		if (warning.code === "CIRCULAR_DEPENDENCY" && (warning.ids ?? []).every(inDeps)) return;
+		warn(warning);
+	},
 	output: {
 		file: `${sdPlugin}/bin/plugin.js`,
 		sourcemap: isWatching,

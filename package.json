@@ -33,5 +33,9 @@
         "@elgato/streamdeck": "^3.0.7",
         "opentype.js": "^2.0.0",
         "zod": "^4.6.7"
+    },
+    "allowScripts": {
+        "esbuild": false,
+        "fsevents": false
     }
 }

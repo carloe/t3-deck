@@ -27,6 +27,13 @@ npx streamdeck link com.relaunch.t3-deck.sdPlugin
 
 Then quit and reopen the Stream Deck app. It only picks up a newly linked plugin when it starts. **T3 Deck** then appears as a category in the action list.
 
+If `link` fails with **Plugin already installed: com.relaunch.t3-deck**, Stream Deck already has a copy: an earlier link from another folder, or a double-clicked installer. Remove it, then link again:
+
+```bash
+npx streamdeck unlink com.relaunch.t3-deck   # or remove T3 Deck in Stream Deck → Settings → Plugins
+npx streamdeck link com.relaunch.t3-deck.sdPlugin
+```
+
 `streamdeck link` installs the plugin as a link to this folder, so keep the clone where it is. To install a standalone copy instead, run `npm run pack` and double-click `dist/com.relaunch.t3-deck.streamDeckPlugin`. A copy installed that way doesn't change when you pull updates.
 
 ### Update
