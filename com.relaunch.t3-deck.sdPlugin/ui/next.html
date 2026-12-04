@@ -46,7 +46,7 @@
 		</sdpi-item>
 		<sdpi-item label="Show">
 			<sdpi-checkbox setting="showWorking" global default="true" label="Working threads"></sdpi-checkbox>
-			<sdpi-checkbox setting="showIdle" global default="false" label="Idle threads"></sdpi-checkbox>
+			<sdpi-checkbox setting="showIdle" global label="Idle threads"></sdpi-checkbox>
 		</sdpi-item>
 		<sdpi-item label="Motion">
 			<sdpi-checkbox setting="blink" global default="true" label="Blink approvals and questions"></sdpi-checkbox>
@@ -54,7 +54,7 @@
 		</sdpi-item>
 		<sdpi-item label="Prompts">
 			<div class="col">
-				<sdpi-textarea setting="prompts" global rows="4" placeholder="continue"></sdpi-textarea>
+				<sdpi-textarea setting="prompts" global rows="4"></sdpi-textarea>
 				<span class="help">One per line. Never sent to a thread with an approval or question waiting.</span>
 			</div>
 		</sdpi-item>
@@ -75,7 +75,7 @@
 		<details>
 			<summary>How the deck chooses threads</summary>
 			<div class="rules">
-				<p>The deck shows threads that are not archived, not deleted, not settled and not snoozed. The settings above can also hide working and idle threads. A settled thread that starts needing you comes back by itself.</p>
+				<p>The deck shows threads that are not archived, not deleted, not settled (unless you marked the thread active) and not snoozed. The settings above can also hide working and idle threads. A settled thread that starts needing you comes back by itself.</p>
 				<p>Threads are placed in this order:</p>
 				<ol>
 					<li>Threads that need you (an approval or a question), the one that has waited longest first.</li>
