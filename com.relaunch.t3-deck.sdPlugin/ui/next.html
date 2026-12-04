@@ -1,8 +1,92 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8" />
-<title>T3 Deck</title>
-</head>
-<body></body>
+	<head>
+		<meta charset="utf-8" />
+		<title>T3 Deck</title>
+		<script src="sdpi-components.js"></script>
+		<style>
+			h3 { margin: 8px 0 4px; font-size: 14px; font-weight: 700; }
+			hr { border: 0; border-top: 1px solid #2c2f36; margin: 10px 0 6px; }
+			.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+			.col { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+			.status::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: #e0a43a; }
+			.status[data-ok="true"]::before { background: #5ed39a; }
+			#signin::before { display: none; }
+			.help { font-size: 12px; color: #9aa2b1; }
+			.note { margin: 6px 0; color: #c9d0dc; }
+			details { margin: 8px 0; }
+			summary { cursor: pointer; color: #9aa2b1; }
+			.rules { color: #c9d0dc; font-size: 12px; line-height: 1.5; }
+			.rules p, .rules ol { margin: 6px 0; }
+			.rules ol { padding-left: 20px; }
+		</style>
+	</head>
+	<body>
+		<h3>This key</h3>
+		<sdpi-item label="Needs you">
+			<sdpi-radio setting="needsYou" default="all" columns="1">
+				<option value="approvals">Approvals and questions only</option>
+				<option value="all">Then failed and finished threads</option>
+			</sdpi-radio>
+		</sdpi-item>
+
+		<hr />
+		<h3>All T3 keys</h3>
+		<sdpi-item label="Connection">
+			<div class="row">
+				<span id="connection" class="status" data-ok="false" role="status">Connecting…</span>
+				<sdpi-button id="reconnect">Reconnect</sdpi-button>
+			</div>
+		</sdpi-item>
+		<sdpi-item label="Sign-in">
+			<div class="col">
+				<span id="signin" class="status" role="status">Signed out</span>
+				<span class="help">Renews by itself. Revoke it in T3 Code’s sessions list at any time.</span>
+			</div>
+		</sdpi-item>
+		<sdpi-item label="Show">
+			<sdpi-checkbox setting="showWorking" global default="true" label="Working threads"></sdpi-checkbox>
+			<sdpi-checkbox setting="showIdle" global default="false" label="Idle threads"></sdpi-checkbox>
+		</sdpi-item>
+		<sdpi-item label="Motion">
+			<sdpi-checkbox setting="blink" global default="true" label="Blink approvals and questions"></sdpi-checkbox>
+			<sdpi-checkbox setting="animateWorking" global default="true" label="Animate working threads"></sdpi-checkbox>
+		</sdpi-item>
+		<sdpi-item label="Prompts">
+			<div class="col">
+				<sdpi-textarea setting="prompts" global rows="4" placeholder="continue"></sdpi-textarea>
+				<span class="help">One per line. Never sent to a thread with an approval or question waiting.</span>
+			</div>
+		</sdpi-item>
+
+		<details>
+			<summary>Advanced</summary>
+			<sdpi-item label="t3 command">
+				<sdpi-textfield setting="t3Path" global default="~/.local/bin/t3" placeholder="~/.local/bin/t3"></sdpi-textfield>
+			</sdpi-item>
+			<sdpi-item label="T3 home">
+				<sdpi-textfield setting="t3Home" global default="~/.t3" placeholder="~/.t3"></sdpi-textfield>
+			</sdpi-item>
+			<sdpi-item label="Paste a sign-in token instead">
+				<sdpi-password setting="pastedToken" global></sdpi-password>
+			</sdpi-item>
+		</details>
+
+		<details>
+			<summary>How the deck chooses threads</summary>
+			<div class="rules">
+				<p>The deck shows threads that are not archived, not deleted, not settled and not snoozed. The settings above can also hide working and idle threads. A settled thread that starts needing you comes back by itself.</p>
+				<p>Threads are placed in this order:</p>
+				<ol>
+					<li>Threads that need you (an approval or a question), the one that has waited longest first.</li>
+					<li>Failed threads you have not opened since they failed, the most recent first.</li>
+					<li>Finished threads you have not visited since, the one that finished earliest first.</li>
+					<li>Working threads, the one that started most recently first.</li>
+					<li>Idle threads, and failed threads you have already opened, the most recently updated first.</li>
+				</ol>
+				<p>Pinned threads go first within their group. A thread keeps its key until its group changes, so keys do not move under your finger. A hidden thread that needs you still counts for the Next key.</p>
+			</div>
+		</details>
+		<script src="shared.js"></script>
+	</body>
 </html>

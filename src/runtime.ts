@@ -1,5 +1,6 @@
 import type streamDeck from "@elgato/streamdeck";
-import type { Backend, CommandResult } from "./backend/backend.js";
+import type { Backend, CommandResult, ConnectionStatus, ServerInfo } from "./backend/backend.js";
+import { formatAge } from "./core/format.js";
 import type { DeckController, Effect, KeyTarget } from "./core/deck-controller.js";
 import type { Apply, KeyPainter } from "./render/painter.js";
 import { type GlobalSettings, parseGlobal } from "./settings.js";
@@ -9,6 +10,17 @@ type JsonObject = Awaited<ReturnType<typeof streamDeck.settings.getGlobalSetting
 const TICK_MS = 250;
 /** Settings the backend reads when it connects: a change means connecting again. */
 const CONNECTION_FIELDS = ["t3Home", "t3Path", "pastedToken"] as const;
+
+/** Fields only the plugin writes; a property inspector's copy of them can be stale. */
+const ISSUED_FIELDS = ["issuedToken", "issuedSessionId", "issuedExpiresAt"] as const;
+
+/** What the property inspector shows for the connection and the sign-in. Never carries a secret. */
+export type PiStatus = {
+	event: "status";
+	connection: string;
+	connectionOk: boolean;
+	signin: string;
+};
 
 interface Key {
 	target: KeyTarget;
@@ -30,6 +42,12 @@ export class Runtime {
 	#backendStarted = false;
 	#started = false;
 	#tick: ReturnType<typeof setInterval> | null = null;
+	/** The plugin's latest issued* values: what a property inspector write is corrected back to. */
+	#issued: Partial<Record<(typeof ISSUED_FIELDS)[number], unknown>> = {};
+	/** Keys whose property inspector is open. */
+	readonly #inspectors = new Set<string>();
+	/** When the last shell update or live status arrived; "No news since" counts from here. */
+	#lastNews = Date.now();
 
 	constructor(
 		private readonly backend: Backend,
@@ -42,8 +60,25 @@ export class Runtime {
 		if (this.#started) return;
 		this.#started = true;
 		this.controller.onChange(() => this.#repaintAll());
-		this.backend.status.subscribe((s) => this.controller.setStatus(s));
-		this.backend.shell.subscribe((s) => this.controller.setShell(s));
+		this.backend.status.subscribe((s) => {
+			if (s.kind === "live") this.#lastNews = Date.now();
+			this.controller.setStatus(s);
+			this.#sendStatus();
+		});
+		this.backend.shell.subscribe((s) => {
+			this.#lastNews = Date.now();
+			this.controller.setShell(s);
+		});
+		this.backend.info.subscribe(() => this.#sendStatus());
+		this.sd.ui.onDidAppear((ev) => {
+			this.#inspectors.add(ev.action.id);
+			this.#sendStatus();
+		});
+		this.sd.ui.onDidDisappear((ev) => void this.#inspectors.delete(ev.action.id));
+		this.sd.ui.onSendToPlugin((ev) => {
+			const p = ev.payload;
+			if (p && typeof p === "object" && !Array.isArray(p) && p.event === "reconnect") this.backend.reconnect();
+		});
 		this.sd.settings.onDidReceiveGlobalSettings((ev) => this.#applyGlobal(ev.settings));
 		this.sd.settings.getGlobalSettings().then(
 			(s) => {
@@ -68,6 +103,7 @@ export class Runtime {
 	async saveSettings(patch: Partial<GlobalSettings>): Promise<void> {
 		const clean = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as JsonObject;
 		this.#raw = { ...this.#raw, ...clean };
+		for (const f of ISSUED_FIELDS) if (clean[f] !== undefined) this.#issued[f] = clean[f];
 		this.#settings = parseGlobal(this.#raw);
 		await this.sd.settings.setGlobalSettings(this.#raw);
 	}
@@ -148,13 +184,67 @@ export class Runtime {
 		const prev = this.#settings;
 		const wasLoaded = this.#loaded;
 		this.#raw = raw && typeof raw === "object" ? { ...(raw as JsonObject) } : {};
+		let corrected = false;
+		if (!wasLoaded) {
+			for (const f of ISSUED_FIELDS) if (this.#raw[f] !== undefined) this.#issued[f] = this.#raw[f];
+		} else {
+			// The inspector writes its whole cached copy, which can carry an old token: the plugin's values win.
+			for (const f of ISSUED_FIELDS) {
+				const mine = this.#issued[f];
+				if (mine !== undefined && this.#raw[f] !== mine) {
+					this.#raw[f] = mine as JsonObject[string];
+					corrected = true;
+				}
+			}
+		}
 		this.#settings = parseGlobal(this.#raw);
 		this.#loaded = true;
 		this.controller.setSettings(this.#settings);
 		// Issued token fields change when the backend saves them; they are never a reason to reconnect.
 		const reconnect = CONNECTION_FIELDS.some((f) => prev[f] !== this.#settings[f]);
 		if (wasLoaded && reconnect && this.#backendStarted) this.backend.reconnect();
+		if (corrected) {
+			this.sd.settings.setGlobalSettings(this.#raw).catch(() => this.sd.logger.warn("could not restore the sign-in settings"));
+		}
 		this.#maybeStartBackend();
+		this.#sendStatus();
+	}
+
+	#statusText(): PiStatus {
+		const status: ConnectionStatus = this.backend.status.value;
+		const info: ServerInfo = this.backend.info.value;
+		let connection: string;
+		switch (status.kind) {
+			case "live":
+				connection = info.serverVersion ? `T3 Code ${info.serverVersion} on this Mac` : "T3 Code on this Mac";
+				break;
+			case "offline":
+				connection = "T3 Code isn't running";
+				break;
+			case "signin":
+				connection = "Signed out";
+				break;
+			case "update":
+				connection = "Needs protocol 2";
+				break;
+			case "stale":
+				connection = `No news since ${formatAge(new Date(this.#lastNews).toISOString(), Date.now())}`;
+				break;
+			default:
+				connection = "Connecting\u2026";
+		}
+		let signin = "Signed out";
+		if (status.kind !== "signin") {
+			if (info.scopes?.includes("orchestration:operate")) signin = "\u201cStream Deck\u201d, can read threads, stop runs and send prompts";
+			else if (this.#settings.pastedToken) signin = "Pasted token";
+		}
+		return { event: "status", connection, connectionOk: status.kind === "live", signin };
+	}
+
+	/** Pushes the status to the open property inspector; nothing is sent while none is visible. */
+	#sendStatus(): void {
+		if (this.#inspectors.size === 0) return;
+		this.sd.ui.sendToPropertyInspector(this.#statusText()).catch(() => this.sd.logger.warn("could not update the property inspector"));
 	}
 
 	/** The backend starts with the first key, but only once the stored settings are known. */

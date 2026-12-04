@@ -7,7 +7,7 @@ import { DeckController, type KeyTarget } from "../src/core/deck-controller.js";
 import type { KeyPainter } from "../src/render/painter.js";
 import { Runtime } from "../src/runtime.js";
 import { deferred, doneRow, FakeBackend, shellOf, workingRow } from "./helpers/deck.js";
-import streamDeck, { emitGlobalSettings, resetStreamDeckMock } from "./streamdeck-mock.js";
+import streamDeck, { emitGlobalSettings, emitPiAppear, emitPiDisappear, emitSendToPlugin, resetStreamDeckMock } from "./streamdeck-mock.js";
 
 const slot = (position: number): KeyTarget => ({ kind: "slot", position });
 const STOP: KeyTarget = { kind: "stop" };
@@ -332,5 +332,137 @@ describe("Runtime effects", () => {
 	it("a press whose alert rejects does not throw", async () => {
 		const { rt } = await liveWith();
 		await expect(rt.press(STOP, vi.fn(async () => { throw new Error("gone"); }))).resolves.toBeUndefined();
+	});
+
+	describe("property inspector", () => {
+		const sent = () => streamDeck.ui.sendToPropertyInspector.mock.calls.map((c) => c[0] as Record<string, unknown>);
+		const lastSent = () => sent().at(-1)!;
+
+		async function started(stored: Record<string, unknown> = {}) {
+			const m = make(stored);
+			m.rt.start();
+			await settle();
+			m.rt.register("a", slot(0), apply());
+			return m;
+		}
+
+		it("PI appear sends status with connection text", async () => {
+			const { backend } = await started();
+			backend.info.emit({ serverVersion: "0.1.13", scopes: ["orchestration:read", "orchestration:operate"] });
+			backend.status.emit({ kind: "live" });
+			expect(sent()).toEqual([]); // no inspector is visible yet
+			emitPiAppear();
+			expect(lastSent()).toEqual({
+				event: "status",
+				connection: "T3 Code 0.1.13 on this Mac",
+				connectionOk: true,
+				signin: "\u201cStream Deck\u201d, can read threads, stop runs and send prompts",
+			});
+		});
+
+		it("describes every connection state in a short phrase", async () => {
+			const { backend } = await started({ pastedToken: "p" });
+			emitPiAppear();
+			expect(lastSent()).toMatchObject({ connection: "Connecting\u2026", connectionOk: false, signin: "Pasted token" });
+			backend.status.emit({ kind: "offline" });
+			expect(lastSent()).toMatchObject({ connection: "T3 Code isn't running", connectionOk: false });
+			backend.status.emit({ kind: "update", needs: "3" });
+			expect(lastSent()).toMatchObject({ connection: "Needs protocol 2" });
+			backend.status.emit({ kind: "signin" });
+			expect(lastSent()).toMatchObject({ connection: "Signed out", signin: "Signed out" });
+		});
+
+		it("signed out when there is no scope and no pasted token", async () => {
+			await started();
+			emitPiAppear();
+			expect(lastSent()).toMatchObject({ signin: "Signed out" });
+		});
+
+		it("stale reads 'No news since' the last shell update or live status", async () => {
+			const { backend } = await started();
+			backend.status.emit({ kind: "live" });
+			await vi.advanceTimersByTimeAsync(5000);
+			backend.shell.emit(shellOf([doneRow("t1")]));
+			await vi.advanceTimersByTimeAsync(130_000);
+			emitPiAppear();
+			backend.status.emit({ kind: "stale" });
+			expect(lastSent()).toMatchObject({ connection: "No news since 2m", connectionOk: false });
+		});
+
+		it("reconnect message calls backend.reconnect", async () => {
+			const { backend } = await started();
+			emitSendToPlugin({ event: "reconnect" });
+			expect(backend.reconnect).toHaveBeenCalledTimes(1);
+			emitSendToPlugin({ event: "other" });
+			emitSendToPlugin("reconnect");
+			emitSendToPlugin(null);
+			expect(backend.reconnect).toHaveBeenCalledTimes(1);
+		});
+
+		it("status text never contains the token", async () => {
+			const { backend } = await started({
+				issuedToken: "SECRET-ISSUED", pastedToken: "SECRET-PASTED", t3Path: "/secret/path/t3", t3Home: "/secret/home",
+			});
+			emitPiAppear();
+			backend.info.emit({ serverVersion: "0.1.13", environmentId: "env-secret", scopes: ["orchestration:operate"] });
+			for (const s of [{ kind: "live" }, { kind: "stale" }, { kind: "offline" }, { kind: "update", needs: "9" }, { kind: "signin" }, { kind: "connecting" }] as const) {
+				backend.status.emit(s);
+			}
+			expect(sent().length).toBeGreaterThan(6);
+			const all = JSON.stringify(sent());
+			for (const secret of ["SECRET", "ws://", "wss://", "/secret", "env-secret"]) expect(all).not.toContain(secret);
+			for (const p of sent()) expect(Object.keys(p).sort()).toEqual(["connection", "connectionOk", "event", "signin"]);
+		});
+
+		it("status is re-sent on status and info changes while a PI is visible, not when none is", async () => {
+			const { backend } = await started();
+			backend.status.emit({ kind: "live" });
+			backend.info.emit({ serverVersion: "1" });
+			expect(sent()).toEqual([]);
+
+			emitPiAppear("x");
+			expect(sent()).toHaveLength(1);
+			backend.status.emit({ kind: "offline" });
+			expect(sent()).toHaveLength(2);
+			backend.info.emit({ serverVersion: "2" });
+			expect(sent()).toHaveLength(3);
+
+			emitPiDisappear("x");
+			backend.status.emit({ kind: "live" });
+			backend.info.emit({ serverVersion: "3" });
+			expect(sent()).toHaveLength(3);
+		});
+
+		it("a PI write with an old issued token is corrected without reconnecting", async () => {
+			const { backend, rt } = await started({ t3Home: "/h" });
+			await rt.saveSettings({ issuedToken: "new", issuedSessionId: "s2", issuedExpiresAt: "2027-01-01T00:00:00Z" });
+			streamDeck.settings.setGlobalSettings.mockClear();
+
+			emitGlobalSettings({ t3Home: "/h", showIdle: true, issuedToken: "old", issuedSessionId: "s1", issuedExpiresAt: "2026-01-01T00:00:00Z" });
+			expect(streamDeck.settings.setGlobalSettings).toHaveBeenCalledTimes(1);
+			expect(streamDeck.settings.setGlobalSettings).toHaveBeenCalledWith({
+				t3Home: "/h", showIdle: true, issuedToken: "new", issuedSessionId: "s2", issuedExpiresAt: "2027-01-01T00:00:00Z",
+			});
+			expect(rt.settings()).toMatchObject({ issuedToken: "new", showIdle: true });
+			expect(backend.reconnect).not.toHaveBeenCalled();
+
+			// A PI write that dropped the fields entirely gets them back too.
+			emitGlobalSettings({ t3Home: "/h", showIdle: true });
+			expect(streamDeck.settings.setGlobalSettings).toHaveBeenCalledTimes(2);
+			expect(streamDeck.settings.setGlobalSettings).toHaveBeenLastCalledWith(expect.objectContaining({ issuedToken: "new" }));
+
+			// The corrected object arriving back is a no-op: no echo loop.
+			emitGlobalSettings(streamDeck.settings.setGlobalSettings.mock.calls[1]![0]);
+			expect(streamDeck.settings.setGlobalSettings).toHaveBeenCalledTimes(2);
+			expect(backend.reconnect).not.toHaveBeenCalled();
+		});
+
+		it("a normal PI change writes nothing back", async () => {
+			const { rt } = await started({ issuedToken: "tok" });
+			await rt.saveSettings({ issuedSessionId: "s1" });
+			streamDeck.settings.setGlobalSettings.mockClear();
+			emitGlobalSettings({ issuedToken: "tok", issuedSessionId: "s1", showIdle: true });
+			expect(streamDeck.settings.setGlobalSettings).not.toHaveBeenCalled();
+		});
 	});
 });
