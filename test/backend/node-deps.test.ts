@@ -27,6 +27,11 @@ describe("node deps", () => {
 		expect(r).toEqual({ stdout: "a;b $HOME `x`\n" });
 	});
 
+	it("exec passes env merged over process.env", async () => {
+		const r = await exec(process.execPath, ["-e", "process.stdout.write(String(process.env.T3DECK_TEST) + ':' + String(Boolean(process.env.PATH)))"], { timeout: 10000, env: { T3DECK_TEST: "x" } });
+		expect(r.stdout).toBe("x:true");
+	});
+
 	it("exec rejects on a non-zero exit", async () => {
 		await expect(exec("/usr/bin/false", [], { timeout: 5000 })).rejects.toBeDefined();
 	});

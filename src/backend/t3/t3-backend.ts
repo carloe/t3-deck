@@ -4,6 +4,7 @@ import { Emitter } from "../../lib/emitter.js";
 import { applyItem, emptyShell, type ShellState } from "../../core/shell-store.js";
 import type { GlobalSettings } from "../../settings.js";
 import { TokenManager, type ExecFn } from "./auth.js";
+import { resolveCli, type Platform } from "./cli-launch.js";
 import { discover } from "./discovery.js";
 import { ShellSocket, type SocketEvent } from "./rpc-socket.js";
 import type { ShellItem } from "./wire.js";
@@ -27,6 +28,11 @@ export interface T3BackendDeps {
 	now(): number;
 	logger: { info(m: string): void; warn(m: string): void; error(m: string): void };
 	randomUUID?(): string;
+	/** Defaults to "darwin". Windows support is experimental and untested on Windows. */
+	platform?: Platform;
+	/** Starts a program detached (Windows: brings T3 Code forward). Never through a shell. */
+	launch?(file: string, args: string[]): void;
+	processEnv?: Record<string, string | undefined>;
 }
 
 const OFFLINE_RETRY_MS = 5_000;
@@ -66,6 +72,9 @@ export class T3Backend implements Backend {
 			saveSettings: deps.saveSettings,
 			logger: deps.logger,
 			now: deps.now,
+			platform: deps.platform,
+			readFile: deps.fs.readFile,
+			processEnv: deps.processEnv,
 		});
 	}
 
@@ -103,11 +112,29 @@ export class T3Backend implements Backend {
 			this.deps.logger.warn("open skipped: unexpected id format");
 			return;
 		}
-		await this.run(["t3code://threads/" + env + "/" + threadId]);
+		const link = "t3code://threads/" + env + "/" + threadId;
+		// Windows (experimental): rundll32's URL handler is a direct program call, no shell, and exits 0 on success.
+		if (this.windows) await this.run("rundll32.exe", ["url.dll,FileProtocolHandler", link]);
+		else await this.run("open", [link]);
 	}
 
 	async openApp(): Promise<void> {
-		await this.run(["-b", APP_BUNDLE]);
+		if (!this.windows) return this.run("open", ["-b", APP_BUNDLE]);
+		// Windows (experimental): launching T3 Code again brings its running window forward (Electron single instance).
+		const cmd = await resolveCli(this.deps.settings(), "win32", this.deps.fs.readFile, this.deps.processEnv ?? {});
+		if ("error" in cmd || cmd.args.length !== 1 || !this.deps.launch) {
+			this.deps.logger.warn("could not open T3 Code: no T3 Code launcher found");
+			return;
+		}
+		try {
+			this.deps.launch(cmd.file, []);
+		} catch {
+			this.deps.logger.warn("could not open T3 Code");
+		}
+	}
+
+	private get windows(): boolean {
+		return this.deps.platform === "win32";
 	}
 
 	stop(threadId: string): Promise<CommandResult> {
@@ -128,9 +155,9 @@ export class T3Backend implements Backend {
 		});
 	}
 
-	private async run(args: string[]): Promise<void> {
+	private async run(file: string, args: string[]): Promise<void> {
 		try {
-			await this.deps.exec("open", args, { timeout: OPEN_TIMEOUT_MS });
+			await this.deps.exec(file, args, { timeout: OPEN_TIMEOUT_MS });
 		} catch {
 			this.deps.logger.warn("could not open T3 Code");
 		}

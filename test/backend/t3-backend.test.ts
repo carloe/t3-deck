@@ -19,6 +19,9 @@ interface World {
 	sessionStatus: number;
 	settings: GlobalSettings;
 	execCalls: Array<{ file: string; args: string[]; opts: { timeout: number } }>;
+	platform?: "darwin" | "win32";
+	launches?: Array<{ file: string; args: string[] }>;
+	noLaunch?: boolean;
 	execImpl: (file: string, args: string[]) => Promise<{ stdout: string }>;
 	uuid: number;
 	on401?: () => void;
@@ -74,6 +77,9 @@ function make(w: World) {
 		now: () => Date.now(),
 		logger: { info: rec, warn: rec, error: rec },
 		randomUUID: () => `uuid-${++w.uuid}`,
+		platform: w.platform,
+		processEnv: {},
+		launch: w.noLaunch ? undefined : (file, args) => { (w.launches ??= []).push({ file, args }); },
 	};
 	const b = new T3Backend(deps);
 	const statuses: ConnectionStatus[] = [];
@@ -363,6 +369,46 @@ describe("T3Backend", () => {
 		expect(await b.stop("t")).toEqual({ ok: false, error: "offline" });
 		expect(await b.prompt("t", "x", "start")).toEqual({ ok: false, error: "offline" });
 		b.dispose();
+	});
+
+	describe("on Windows (experimental)", () => {
+		const EXE = "C:\\T3 Code\\T3 Code.exe";
+		const ENTRY = "C:\\T3 Code\\resources\\app.asar\\apps\\server\\dist\\bin.mjs";
+		const SHIM = "C:\\h\\bin\\t3.cmd";
+		const LAUNCHER = ["rem Written by T3 Code: runs the desktop app's bundled t3 CLI.", 'set "ELECTRON_RUN_AS_NODE=1"', ":run", `"${EXE}" "${ENTRY}" %*`].join("\n");
+		const winWorld = (over: Partial<World> = {}) => {
+			const w = world({ platform: "win32", ...over });
+			w.settings = { ...w.settings, t3Path: SHIM };
+			w.files.set(SHIM, LAUNCHER);
+			return w;
+		};
+
+		it("openThread hands the t3code link to rundll32, never a shell", async () => {
+			const { b, w } = await live(winWorld());
+			await b.open("import:claudeAgent:abc-123");
+			expect(w.execCalls.at(-1)).toEqual({ file: "rundll32.exe", args: ["url.dll,FileProtocolHandler", "t3code://threads/env-1/import:claudeAgent:abc-123"], opts: { timeout: 5000 } });
+			const n = w.execCalls.length;
+			await b.open("a b/../c?x=1");
+			expect(w.execCalls).toHaveLength(n);
+			b.dispose();
+		});
+
+		it("openApp launches the T3 Code executable named in the launcher", async () => {
+			const { b, w } = await live(winWorld());
+			await b.openApp();
+			expect(w.launches).toEqual([{ file: EXE, args: [] }]);
+			b.dispose();
+		});
+
+		it("openApp without a launcher warns and does not throw", async () => {
+			const w = winWorld();
+			w.files.delete(SHIM);
+			const { b } = await live(w);
+			await expect(b.openApp()).resolves.toBeUndefined();
+			expect(w.launches ?? []).toEqual([]);
+			expect(logs.some((l) => l.includes("could not open T3 Code"))).toBe(true);
+			b.dispose();
+		});
 	});
 
 	it("open runs open with the t3code URL, thread id unescaped; malformed ids are refused", async () => {

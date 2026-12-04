@@ -26,7 +26,7 @@ function session(status: number, expiresAt = iso(NOW + 30 * DAY), scopes = ["orc
 	return new Response(status === 200 ? JSON.stringify({ sessionId, expiresAt, scopes }) : "", { status });
 }
 
-function setup(settings: Partial<GlobalSettings>, over: { exec?: ExecFn; fetch?: typeof fetch; now?: () => number } = {}) {
+function setup(settings: Partial<GlobalSettings>, over: { exec?: ExecFn; fetch?: typeof fetch; now?: () => number } = {}, extra: Partial<TokenDeps> = {}) {
 	let current: GlobalSettings = { ...base, ...settings };
 	const exec = vi.fn(over.exec ?? (async () => ({ stdout: STDOUT })));
 	const fetchFn = vi.fn(over.fetch ?? (async () => session(200)));
@@ -38,6 +38,7 @@ function setup(settings: Partial<GlobalSettings>, over: { exec?: ExecFn; fetch?:
 		saveSettings: async (p) => { current = { ...current, ...p }; },
 		logger: { info: rec, warn: rec, error: rec },
 		now: over.now ?? (() => NOW),
+		...extra,
 	};
 	const saveSpy = vi.fn(deps.saveSettings);
 	deps.saveSettings = saveSpy;
@@ -275,5 +276,61 @@ describe("TokenManager", () => {
 		const s = setup({ issuedToken: "OLD-TOKEN", issuedExpiresAt: iso(NOW + 20 * DAY) }, { fetch: async () => session(503) });
 		expect(await s.tm.token(O)).toEqual({ ok: false });
 		expect(s.exec).not.toHaveBeenCalled();
+	});
+});
+
+describe("TokenManager on Windows (experimental)", () => {
+	const EXE = "C:\\Users\\Jane Doe\\AppData\\Local\\Programs\\T3 Code\\T3 Code.exe";
+	const ENTRY = "C:\\Users\\Jane Doe\\AppData\\Local\\Programs\\T3 Code\\resources\\app.asar\\apps\\server\\dist\\bin.mjs";
+	const SHIM = "C:\\t3\\bin\\t3.cmd";
+	const LAUNCHER = [
+		"@echo off",
+		"rem Written by T3 Code: runs the desktop app's bundled t3 CLI.",
+		"setlocal EnableExtensions DisableDelayedExpansion",
+		`set "T3CODE_CLI_PATH=${SHIM}"`,
+		'if not defined T3CODE_HOME set "T3CODE_HOME=C:\\t3"',
+		'set "ELECTRON_RUN_AS_NODE=1"',
+		'set "T3CODE_DESKTOP_CLI_LAUNCHER=1"',
+		`if exist "${EXE}" goto run`,
+		"exit /b 127",
+		":run",
+		`"${EXE}" "${ENTRY}" %*`,
+	].join("\r\n");
+	const reads: string[] = [];
+	const readFile = async (p: string) => { reads.push(p); if (p === SHIM) return LAUNCHER; throw new Error("ENOENT"); };
+
+	it("signs in through the parsed launcher, with no shell", async () => {
+		const s = setup({ t3Path: SHIM }, {}, { platform: "win32", readFile, processEnv: {} });
+		expect(await s.tm.token(O)).toMatchObject({ ok: true, token: SECRET });
+		const [file, args, opts] = s.exec.mock.calls[0]!;
+		expect(file).toBe(EXE);
+		expect(args).toEqual([ENTRY, ...ARGS]);
+		expect(opts).toMatchObject({ timeout: 15000, env: { ELECTRON_RUN_AS_NODE: "1", T3CODE_DESKTOP_CLI_LAUNCHER: "1", T3CODE_HOME: "C:\\t3" } });
+	});
+
+	it("empty t3Path on Windows reads <T3 home>/bin/t3.cmd", async () => {
+		reads.length = 0;
+		const s = setup({ t3Path: "" }, {}, { platform: "win32", readFile, processEnv: {} });
+		await s.tm.token(O);
+		expect(reads).toHaveLength(1);
+		expect(reads[0]).toMatch(/bin[\\/]t3\.cmd$/);
+		expect(s.exec).not.toHaveBeenCalled();
+	});
+
+	it("a missing launcher fails sign-in and logs the reason, never the contents", async () => {
+		const s = setup({ t3Path: "C:\\nowhere\\t3.cmd" }, {}, { platform: "win32", readFile, processEnv: {} });
+		expect(await s.tm.token(O)).toEqual({ ok: false });
+		expect(s.exec).not.toHaveBeenCalled();
+		expect(logs.some((l) => l.includes("could not be read"))).toBe(true);
+		expect(logs.join("\n")).not.toContain("Written by T3 Code");
+	});
+
+	it("revoke goes through the launcher too", async () => {
+		const s = setup({ t3Path: SHIM, issuedToken: "OLD-TOKEN", issuedSessionId: "old", issuedExpiresAt: iso(NOW + DAY) }, {}, { platform: "win32", readFile, processEnv: {} });
+		expect(await s.tm.token(O)).toMatchObject({ ok: true });
+		await new Promise((r) => setTimeout(r, 0));
+		const revoke = s.exec.mock.calls.find((c) => (c[1] as string[]).includes("revoke"));
+		expect(revoke?.[0]).toBe(EXE);
+		expect(revoke?.[1]).toEqual([ENTRY, "auth", "session", "revoke", "old"]);
 	});
 });
