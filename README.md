@@ -2,7 +2,9 @@
 
 A Stream Deck plugin that shows which T3 Code threads need you and takes you there. Built for the Stream Deck MK.2 (15 keys).
 
-Each thread gets a key, ordered by urgency: approvals and questions first, then finished, failed, working and idle threads. A key shows the project, the thread title, how long it has waited and the agent's badge. Press a key to open that thread in T3 Code. From the deck you can also stop a run and send a saved prompt.
+Each thread gets a key, ordered by urgency: approvals and questions first, then failed, finished, working and idle threads. A key shows the project, the thread title, how long it has waited and the agent's badge. Press a key to open that thread in T3 Code. From the deck you can also stop a run and send a saved prompt.
+
+![The T3 Deck home screen on a Stream Deck MK.2](docs/images/deck-home.png)
 
 The plugin is not in the Elgato Marketplace. Install it from this repository as described below.
 
@@ -61,6 +63,11 @@ Thread slots take their place from where they sit: the 10 keys of the top two ro
 | **Prompts** | Shows your saved prompts on the slot keys. Press one to send it to the selected thread. |
 | **Live** | Counts threads waiting on you, finished and working. Press to bring T3 Code to the front. |
 
+<p>
+<img src="docs/images/deck-projects.png" width="49%" alt="Projects view: one key per project">
+<img src="docs/images/deck-prompts.png" width="49%" alt="Prompts view: saved prompts and the target thread">
+</p>
+
 ## Sign in
 
 The first time the plugin runs, it signs itself in to T3 Code. It runs `t3 auth session issue` to create a session labelled "Stream Deck", which can read threads, stop runs and send prompts. The session lasts 30 days and renews itself. You can revoke it in T3 Code at any time.
@@ -72,6 +79,8 @@ The token lives in the plugin's global settings, never in per-key settings, so i
 ## Settings
 
 Every key's settings panel shows the same shared settings:
+
+<img src="docs/images/settings.png" width="380" alt="The settings panel of the Next key">
 
 - **Show:** whether working threads and idle threads get keys. Threads that need you always get one.
 - **Motion:** blinking for approvals and questions, and animation for working threads
@@ -97,6 +106,7 @@ npm test               # unit tests (Vitest); they replay recorded T3 messages, 
 npm run typecheck
 npm run watch          # rebuild and restart the plugin on every change
 npm run render:samples # every key face as SVG/PNG in out/samples/index.html
+npm run render:readme  # redraw the deck images in docs/images/ with the plugin's own renderer
 npx streamdeck validate com.relaunch.t3-deck.sdPlugin
 ```
 

@@ -10,6 +10,7 @@
         "typecheck": "tsc --noEmit",
         "render:samples": "tsx scripts/render-samples.ts",
         "icons": "tsx scripts/make-icons.ts",
+        "render:readme": "tsx scripts/render-readme.ts",
         "pack": "npm run build && streamdeck pack com.relaunch.t3-deck.sdPlugin --output dist --force"
     },
     "devDependencies": {
