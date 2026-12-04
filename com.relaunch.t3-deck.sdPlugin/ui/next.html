@@ -63,7 +63,10 @@
 		<details>
 			<summary>Advanced</summary>
 			<sdpi-item label="t3 command">
-				<sdpi-textfield setting="t3Path" global default="~/.local/bin/t3" placeholder="~/.local/bin/t3"></sdpi-textfield>
+				<div class="col">
+					<sdpi-textfield setting="t3Path" global placeholder="Automatic"></sdpi-textfield>
+					<span class="help">Leave empty to use T3 Code’s own launcher.</span>
+				</div>
 			</sdpi-item>
 			<sdpi-item label="T3 home">
 				<sdpi-textfield setting="t3Home" global default="~/.t3" placeholder="~/.t3"></sdpi-textfield>
