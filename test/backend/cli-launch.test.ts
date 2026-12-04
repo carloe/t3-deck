@@ -24,8 +24,11 @@ function launcher(o: { exe: string; entry: string; shim: string; home: string; u
 		"exit /b 127",
 		":run",
 		`"${cmd(o.exe)}" "${cmd(o.entry)}" %*`,
+		'set "t3_exit=%ERRORLEVEL%"',
+		...(utf8 ? ["chcp %t3_codepage% >nul"] : []),
+		"exit /b %t3_exit%",
 		"",
-	].join(o.eol ?? "\n");
+	].join(o.eol ?? "\r\n");
 }
 
 const user = (name: string) => ({
@@ -68,9 +71,15 @@ describe("parseT3CmdLauncher", () => {
 		expect(l?.envIfUnset.T3CODE_HOME).toBe("C:\\Users\\a%b\\.t3");
 	});
 
-	it("accepts CRLF line endings", () => {
+	it("accepts LF line endings as well as T3's CRLF", () => {
 		const u = user("carlo");
-		expect(parseT3CmdLauncher(launcher({ ...u, eol: "\r\n" }))).toEqual(parseT3CmdLauncher(launcher(u)));
+		expect(parseT3CmdLauncher(launcher({ ...u, eol: "\n" }))).toEqual(parseT3CmdLauncher(launcher(u)));
+	});
+
+	it("ignores the lines after the run line (t3_exit, chcp restore, exit)", () => {
+		const l = parseT3CmdLauncher(launcher({ ...user("Zoë"), utf8: true }));
+		expect(l?.env).not.toHaveProperty("t3_exit");
+		expect(l?.envIfUnset).toEqual({ T3CODE_HOME: "C:\\Users\\Zoë\\.t3" });
 	});
 
 	it("returns null without the marker", () => {
@@ -82,7 +91,7 @@ describe("parseT3CmdLauncher", () => {
 	});
 
 	it("returns null without a run line", () => {
-		const text = launcher(user("carlo")).split("\n").filter((l) => !l.endsWith("%*")).join("\n");
+		const text = launcher(user("carlo")).split(/\r?\n/).filter((l) => !l.endsWith("%*")).join("\r\n");
 		expect(parseT3CmdLauncher(text)).toBeNull();
 	});
 });

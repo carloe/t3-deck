@@ -30,8 +30,8 @@ export interface T3BackendDeps {
 	randomUUID?(): string;
 	/** Defaults to "darwin". Windows support is experimental and untested on Windows. */
 	platform?: Platform;
-	/** Starts a program detached (Windows: brings T3 Code forward). Never through a shell. */
-	launch?(file: string, args: string[]): void;
+	/** Starts a program detached (Windows: brings T3 Code forward). Never through a shell. onError: it did not start. */
+	launch?(file: string, args: string[], onError: () => void): void;
 	processEnv?: Record<string, string | undefined>;
 }
 
@@ -127,7 +127,7 @@ export class T3Backend implements Backend {
 			return;
 		}
 		try {
-			this.deps.launch(cmd.file, []);
+			this.deps.launch(cmd.file, [], () => this.deps.logger.warn("could not open T3 Code: it did not start"));
 		} catch {
 			this.deps.logger.warn("could not open T3 Code");
 		}

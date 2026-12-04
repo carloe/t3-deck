@@ -22,6 +22,7 @@ interface World {
 	platform?: "darwin" | "win32";
 	launches?: Array<{ file: string; args: string[] }>;
 	noLaunch?: boolean;
+	launchFails?: boolean;
 	execImpl: (file: string, args: string[]) => Promise<{ stdout: string }>;
 	uuid: number;
 	on401?: () => void;
@@ -79,7 +80,7 @@ function make(w: World) {
 		randomUUID: () => `uuid-${++w.uuid}`,
 		platform: w.platform,
 		processEnv: {},
-		launch: w.noLaunch ? undefined : (file, args) => { (w.launches ??= []).push({ file, args }); },
+		launch: w.noLaunch ? undefined : (file, args, onError) => { (w.launches ??= []).push({ file, args }); if (w.launchFails) onError(); },
 	};
 	const b = new T3Backend(deps);
 	const statuses: ConnectionStatus[] = [];
@@ -397,6 +398,13 @@ describe("T3Backend", () => {
 			const { b, w } = await live(winWorld());
 			await b.openApp();
 			expect(w.launches).toEqual([{ file: EXE, args: [] }]);
+			b.dispose();
+		});
+
+		it("openApp logs when T3 Code cannot be started (moved or uninstalled)", async () => {
+			const { b } = await live(winWorld({ launchFails: true }));
+			await b.openApp();
+			expect(logs.some((l) => l.includes("could not open T3 Code: it did not start"))).toBe(true);
 			b.dispose();
 		});
 

@@ -29,9 +29,9 @@ export function isAlive(pid: number): boolean {
 }
 
 /** Starts a program detached and forgets it; never through a shell. Used on Windows (experimental) to bring T3 Code forward. */
-export function launch(file: string, args: string[]): void {
+export function launch(file: string, args: string[], onError: () => void): void {
 	const child = spawn(file, args, { detached: true, stdio: "ignore" });
-	child.on("error", () => {}); // a missing program must not crash the plugin
+	child.on("error", () => onError()); // e.g. T3 Code moved or uninstalled; must not crash the plugin
 	child.unref();
 }
 

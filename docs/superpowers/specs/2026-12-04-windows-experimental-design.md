@@ -46,7 +46,7 @@ These were read from T3 Code 0.1.13's own app bundle (`DesktopCliShim.ts`, `Desk
   - Environment for the launcher case: the plugin's own environment plus the launcher's variables. `T3CODE_HOME` follows the same rule as the launcher: an existing value wins.
 - **`ExecFn` options gain `env`.** `node-deps.exec` passes it through. Still `execFile`, no shell.
 - **Opening a thread on Windows:** `rundll32.exe url.dll,FileProtocolHandler t3code://threads/<env>/<thread>`. That is a direct program call with no shell, and it exits 0 on success, unlike `explorer.exe`. The existing SAFE_ID guard on ids is unchanged.
-- **Live key on Windows:** launch the T3 Code executable named in `t3.cmd`, with no arguments, detached. Electron's single-instance lock brings the running window to the front, or starts the app. It needs a new dependency, `launch(file, args)`, built on `spawn(..., { detached: true, stdio: "ignore", windowsHide: false }).unref()`. If the launcher can't be parsed, the press shows the usual alert.
+- **Live key on Windows:** launch the T3 Code executable named in `t3.cmd`, with no arguments, detached. Electron's single-instance lock brings the running window to the front, or starts the app. It needs a new dependency, `launch(file, args)`, built on `spawn(..., { detached: true, stdio: "ignore", windowsHide: false }).unref()`. If the launcher can't be parsed, or T3 Code doesn't start, the plugin logs a warning; that's the same as on macOS, where a failed `open` is logged, not alerted.
 - **`expandHome`** uses `path.join`, so Windows paths don't mix separators.
 - **Manifest:** add `{ "Platform": "windows", "MinimumVersion": "10" }`.
 - **README:**
