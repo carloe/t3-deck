@@ -1,0 +1,129 @@
+{
+	"$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+	"UUID": "com.relaunch.t3-deck",
+	"Name": "T3 Deck",
+	"Version": "0.1.0.0",
+	"Author": "Carlo Eugster",
+	"Description": "Shows which T3 Code threads need you and takes you there.",
+	"Category": "T3 Deck",
+	"CategoryIcon": "imgs/plugin/category-icon",
+	"Icon": "imgs/plugin/marketplace",
+	"CodePath": "bin/plugin.js",
+	"SDKVersion": 3,
+	"Software": {
+		"MinimumVersion": "7.1"
+	},
+	"OS": [
+		{
+			"Platform": "mac",
+			"MinimumVersion": "13"
+		}
+	],
+	"Nodejs": {
+		"Version": "24"
+	},
+	"Actions": [
+		{
+			"Name": "Thread slot",
+			"UUID": "com.relaunch.t3-deck.slot",
+			"Icon": "imgs/actions/slot/icon",
+			"Tooltip": "Shows a T3 Code thread by urgency; press to open it.",
+			"Controllers": [
+				"Keypad"
+			],
+			"PropertyInspectorPath": "ui/common.html",
+			"SupportedInMultiActions": false,
+			"UserTitleEnabled": false,
+			"States": [
+				{
+					"Image": "imgs/actions/slot/key"
+				}
+			]
+		},
+		{
+			"Name": "Next",
+			"UUID": "com.relaunch.t3-deck.next",
+			"Icon": "imgs/actions/next/icon",
+			"Tooltip": "Opens the thread that has waited longest.",
+			"Controllers": [
+				"Keypad"
+			],
+			"PropertyInspectorPath": "ui/next.html",
+			"SupportedInMultiActions": false,
+			"UserTitleEnabled": false,
+			"States": [
+				{
+					"Image": "imgs/actions/next/key"
+				}
+			]
+		},
+		{
+			"Name": "Projects",
+			"UUID": "com.relaunch.t3-deck.projects",
+			"Icon": "imgs/actions/projects/icon",
+			"Tooltip": "Switches the slots to one key per project.",
+			"Controllers": [
+				"Keypad"
+			],
+			"PropertyInspectorPath": "ui/common.html",
+			"SupportedInMultiActions": false,
+			"UserTitleEnabled": false,
+			"States": [
+				{
+					"Image": "imgs/actions/projects/key"
+				}
+			]
+		},
+		{
+			"Name": "Stop",
+			"UUID": "com.relaunch.t3-deck.stop",
+			"Icon": "imgs/actions/stop/icon",
+			"Tooltip": "Stops the selected thread's run on a second press.",
+			"Controllers": [
+				"Keypad"
+			],
+			"PropertyInspectorPath": "ui/common.html",
+			"SupportedInMultiActions": false,
+			"UserTitleEnabled": false,
+			"States": [
+				{
+					"Image": "imgs/actions/stop/key"
+				}
+			]
+		},
+		{
+			"Name": "Prompts",
+			"UUID": "com.relaunch.t3-deck.prompts",
+			"Icon": "imgs/actions/prompts/icon",
+			"Tooltip": "Sends a saved prompt to the selected thread.",
+			"Controllers": [
+				"Keypad"
+			],
+			"PropertyInspectorPath": "ui/common.html",
+			"SupportedInMultiActions": false,
+			"UserTitleEnabled": false,
+			"States": [
+				{
+					"Image": "imgs/actions/prompts/key"
+				}
+			]
+		},
+		{
+			"Name": "Live",
+			"UUID": "com.relaunch.t3-deck.live",
+			"Icon": "imgs/actions/live/icon",
+			"Tooltip": "Shows how many threads wait on you, finished and are working.",
+			"Controllers": [
+				"Keypad"
+			],
+			"PropertyInspectorPath": "ui/common.html",
+			"SupportedInMultiActions": false,
+			"UserTitleEnabled": false,
+			"States": [
+				{
+					"Image": "imgs/actions/live/key"
+				}
+			]
+		}
+	]
+}
