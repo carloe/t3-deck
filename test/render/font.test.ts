@@ -32,6 +32,17 @@ describe("fonts", () => {
 		}
 	});
 
+	it("path data never contains NaN, whatever the text position (opentype.js rounding bug)", () => {
+		// opentype.js rounds via string exponents and returns NaN when a coordinate sits within ~1e-7 of an integer.
+		expect(fonts.textPath("urgent first. Press", 500, 18, 46, 94)).not.toMatch(/NaN/);
+		const ascii = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join("");
+		for (const w of [500, 700, 800] as const) {
+			for (const size of [16, 18, 20]) {
+				for (const x of [0, 6, 13.3, 46, 200.2, 350.7]) expect(fonts.textPath(ascii, w, size, x, 94, 0.04)).not.toMatch(/NaN|e[-+]/);
+			}
+		}
+	});
+
 	it("a 200-character string does not throw", () => {
 		expect(() => fonts.textPath("x".repeat(200), 500, 20, 0, 40)).not.toThrow();
 	});

@@ -15,6 +15,23 @@ export interface FontSet {
 	advance(text: string, weight: Weight, size: number, trackingEm?: number): number;
 }
 
+/** One decimal, never NaN or exponent notation; opentype.js's own toPathData rounding returns NaN near integers. */
+const num = (v: number): string => {
+	const r = Math.round(v * 10) / 10;
+	return Object.is(r, -0) ? "0" : String(r);
+};
+
+function pathData(path: Path): string {
+	let d = "";
+	for (const c of path.commands) {
+		if (c.type === "M" || c.type === "L") d += `${c.type}${num(c.x)} ${num(c.y)}`;
+		else if (c.type === "Q") d += `Q${num(c.x1)} ${num(c.y1)} ${num(c.x)} ${num(c.y)}`;
+		else if (c.type === "C") d += `C${num(c.x1)} ${num(c.y1)} ${num(c.x2)} ${num(c.y2)} ${num(c.x)} ${num(c.y)}`;
+		else d += "Z";
+	}
+	return d;
+}
+
 const FILES: Record<Weight, string> = {
 	500: "JetBrainsMono-Medium.ttf",
 	700: "JetBrainsMono-Bold.ttf",
@@ -52,7 +69,7 @@ export function loadFonts(dir: string): FontSet {
 			const key = JSON.stringify([text, weight, size, x, baselineY, trackingEm]);
 			let d = cache.get(key);
 			if (d === undefined) {
-				d = layout(font(weight), text, size, trackingEm, x, baselineY).path.toPathData(1);
+				d = pathData(layout(font(weight), text, size, trackingEm, x, baselineY).path);
 				cache.set(key, d);
 			}
 			return d;
