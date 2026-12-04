@@ -1,6 +1,7 @@
 import { expandHome, type GlobalSettings } from "../../settings.js";
+import { defaultT3Path, resolveCli, type CliCommand, type Platform } from "./cli-launch.js";
 
-export type ExecFn = (file: string, args: string[], opts: { timeout: number }) => Promise<{ stdout: string }>;
+export type ExecFn = (file: string, args: string[], opts: { timeout: number; env?: Record<string, string> }) => Promise<{ stdout: string }>;
 
 export interface TokenDeps {
 	exec: ExecFn;
@@ -9,6 +10,11 @@ export interface TokenDeps {
 	saveSettings(patch: Partial<GlobalSettings>): Promise<void>;
 	logger: { info(m: string): void; warn(m: string): void; error(m: string): void };
 	now(): number;
+	/** Defaults to "darwin". Windows support is experimental. */
+	platform?: Platform;
+	/** Reads T3's Windows launcher (t3.cmd); only needed there. */
+	readFile?(p: string): Promise<string>;
+	processEnv?: Record<string, string | undefined>;
 }
 
 export type TokenResult = { ok: true; token: string; scopes: string[] } | { ok: false };
@@ -116,7 +122,7 @@ export class TokenManager {
 
 	private async issue(origin: string, oldSessionId: string | undefined, gen: number): Promise<TokenResult> {
 		const now = this.deps.now();
-		const t3 = expandHome(this.deps.getSettings().t3Path.trim() || "~/.local/bin/t3");
+		const t3 = this.configuredCli();
 		// One CLI issue per 30 s, unless the configured binary changed.
 		if (this.lastIssueAt !== undefined && this.lastIssuePath === t3 && now - this.lastIssueAt < ISSUE_RETRY_MS) return { ok: false };
 		this.lastIssueAt = now;
@@ -127,12 +133,14 @@ export class TokenManager {
 			return { ok: false };
 		};
 
+		const cmd = await this.cli();
+		if ("error" in cmd) return fail(cmd.error);
 		let stdout: string;
 		try {
 			({ stdout } = await this.deps.exec(
-				t3,
-				["auth", "session", "issue", "--scope", "orchestration:read", "--scope", "orchestration:operate", "--label", "Stream Deck", "--ttl", "30d", "--token-only"],
-				{ timeout: CLI_TIMEOUT_MS },
+				cmd.file,
+				[...cmd.args, "auth", "session", "issue", "--scope", "orchestration:read", "--scope", "orchestration:operate", "--label", "Stream Deck", "--ttl", "30d", "--token-only"],
+				execOpts(cmd),
 			));
 		} catch {
 			// The error text can carry CLI output, so it is not logged.
@@ -176,9 +184,28 @@ export class TokenManager {
 
 	/** Fire and forget; the result never depends on it. */
 	private revoke(sessionId: string): void {
-		const t3 = expandHome(this.deps.getSettings().t3Path.trim() || "~/.local/bin/t3");
-		void this.deps.exec(t3, ["auth", "session", "revoke", sessionId], { timeout: CLI_TIMEOUT_MS }).catch(() => {
-			this.deps.logger.warn(`could not revoke old T3 session ${sessionId}`);
-		});
+		const warn = () => this.deps.logger.warn(`could not revoke old T3 session ${sessionId}`);
+		void this.cli()
+			.then(async (cmd) => {
+				if ("error" in cmd) return warn();
+				await this.deps.exec(cmd.file, [...cmd.args, "auth", "session", "revoke", sessionId], execOpts(cmd));
+			})
+			.catch(warn);
 	}
+
+	/** The configured or default t3 path, as the throttle key (synchronous, so it is claimed before any await). */
+	private configuredCli(): string {
+		const s = this.deps.getSettings();
+		return expandHome(s.t3Path.trim() || defaultT3Path(this.deps.platform ?? "darwin", s.t3Home));
+	}
+
+	private cli(): Promise<CliCommand | { error: string }> {
+		const noFile = async (): Promise<string> => { throw new Error("no readFile"); };
+		return resolveCli(this.deps.getSettings(), this.deps.platform ?? "darwin", this.deps.readFile ?? noFile, this.deps.processEnv ?? {});
+	}
+}
+
+/** macOS keeps the exact options it always had; the env only travels with T3's Windows launcher. */
+function execOpts(cmd: CliCommand): { timeout: number; env?: Record<string, string> } {
+	return cmd.env ? { timeout: CLI_TIMEOUT_MS, env: cmd.env } : { timeout: CLI_TIMEOUT_MS };
 }

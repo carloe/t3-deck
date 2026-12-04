@@ -3,14 +3,14 @@ import { expandHome, parseGlobal, parseNext, promptList } from "../src/settings.
 
 describe("settings", () => {
 	it("parseGlobal({}) returns defaults", () => {
-		expect(parseGlobal({})).toEqual({ showWorking: true, showIdle: false, blink: true, animateWorking: true, prompts: "", t3Path: "~/.local/bin/t3", t3Home: "~/.t3" });
+		expect(parseGlobal({})).toEqual({ showWorking: true, showIdle: false, blink: true, animateWorking: true, prompts: "", t3Path: "", t3Home: "~/.t3" });
 	});
 	it("garbage falls back to defaults per field", () => {
 		const g = parseGlobal({ showWorking: "yes", blink: false, prompts: 5, t3Path: null, issuedToken: 3 });
 		expect(g.showWorking).toBe(true);
 		expect(g.blink).toBe(false);
 		expect(g.prompts).toBe("");
-		expect(g.t3Path).toBe("~/.local/bin/t3");
+		expect(g.t3Path).toBe("");
 		expect(g.issuedToken).toBeUndefined();
 		expect(parseGlobal(undefined).showIdle).toBe(false);
 	});

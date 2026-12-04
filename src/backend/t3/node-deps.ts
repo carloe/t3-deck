@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
@@ -11,8 +11,8 @@ const execFileAsync = promisify(execFile);
  * Runs a program with an argument array, never through a shell. Neither the arguments nor the
  * output are logged here: the output can be a sign-in token.
  */
-export const exec: ExecFn = async (file, args, { timeout }) => {
-	const { stdout } = await execFileAsync(file, args, { timeout, encoding: "utf8", windowsHide: true });
+export const exec: ExecFn = async (file, args, { timeout, env }) => {
+	const { stdout } = await execFileAsync(file, args, { timeout, encoding: "utf8", windowsHide: true, env: env ? { ...process.env, ...env } : undefined });
 	return { stdout };
 };
 
@@ -28,6 +28,13 @@ export function isAlive(pid: number): boolean {
 	}
 }
 
+/** Starts a program detached and forgets it; never through a shell. Used on Windows (experimental) to bring T3 Code forward. */
+export function launch(file: string, args: string[], onError: () => void): void {
+	const child = spawn(file, args, { detached: true, stdio: "ignore" });
+	child.on("error", () => onError()); // e.g. T3 Code moved or uninstalled; must not crash the plugin
+	child.unref();
+}
+
 /** Production dependencies for T3Backend on Node 24 (global fetch and WebSocket). */
 export function nodeDeps(o: Pick<T3BackendDeps, "settings" | "saveSettings" | "logger">): T3BackendDeps {
 	return {
@@ -35,6 +42,9 @@ export function nodeDeps(o: Pick<T3BackendDeps, "settings" | "saveSettings" | "l
 		saveSettings: o.saveSettings,
 		logger: o.logger,
 		exec,
+		launch,
+		platform: process.platform === "win32" ? "win32" : "darwin",
+		processEnv: process.env,
 		fs: { readFile: (p) => readFile(p, "utf8"), isAlive },
 		fetch: globalThis.fetch,
 		WebSocket: globalThis.WebSocket,

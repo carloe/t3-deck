@@ -1,4 +1,5 @@
 import { homedir } from "node:os";
+import { join } from "node:path";
 import { z } from "zod";
 
 export interface GlobalSettings {
@@ -27,7 +28,7 @@ export const GlobalSettings: z.ZodType<GlobalSettings> = z.object({
 	blink: z.boolean().catch(true),
 	animateWorking: z.boolean().catch(true),
 	prompts: z.string().catch(""),
-	t3Path: z.string().catch("~/.local/bin/t3"),
+	t3Path: z.string().catch(""), // "" = automatic, per platform (cli-launch.ts)
 	t3Home: z.string().catch("~/.t3"),
 }) as unknown as z.ZodType<GlobalSettings>;
 
@@ -59,6 +60,6 @@ export function promptList(g: GlobalSettings): string[] {
 
 export function expandHome(p: string): string {
 	if (p === "~") return homedir();
-	if (p.startsWith("~/")) return homedir() + p.slice(1);
+	if (p.startsWith("~/")) return join(homedir(), p.slice(2));
 	return p;
 }

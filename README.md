@@ -10,9 +10,9 @@ The plugin is not in the Elgato Marketplace. Install it from this repository as 
 
 ## Requirements
 
-- macOS 13 or later
+- macOS 13 or later, or Windows 10 or later. Windows support is **experimental and untested on Windows**; see [Windows (experimental)](#windows-experimental).
 - Stream Deck app 7.1 or later. It runs the plugin on its own bundled Node.js 24.
-- T3 Code 0.1.13 or later, running on the same Mac, with the `t3` command-line tool installed (default location `~/.local/bin/t3`). The plugin speaks T3's orchestration protocol 2. If T3 Code moves to a version the plugin doesn't understand, the keys show **UPDATE**.
+- T3 Code 0.1.13 or later, running on the same computer, with its `t3` command-line tool: at `~/.local/bin/t3` on macOS. On Windows the plugin uses the `t3.cmd` launcher T3 Code writes. The plugin speaks T3's orchestration protocol 2. If T3 Code moves to a version the plugin doesn't understand, the keys show **UPDATE**.
 - Node.js 20 or later and git, to build the plugin
 
 ## Install
@@ -48,6 +48,16 @@ npx streamdeck restart com.relaunch.t3-deck
 ### Uninstall
 
 Remove the plugin in Stream Deck → Settings → Plugins, or run `npx streamdeck unlink com.relaunch.t3-deck`. Then revoke the "Stream Deck" session in T3 Code's sessions list.
+
+## Windows (experimental)
+
+The plugin declares Windows 10 or later, but nobody has run it on Windows yet. It follows what T3 Code's own code does there, without having been tested:
+
+- The install commands above are the same in PowerShell.
+- The plugin finds T3 Code's data in `%USERPROFILE%\.t3`, and signs in through the `t3.cmd` launcher that T3 Code writes to `%USERPROFILE%\.t3\bin`. It reads that file and runs T3 Code's own program directly, never through a shell.
+- Opening a thread hands its `t3code://` link to Windows. The **Live** key starts T3 Code's program again, which should bring its window forward. Neither of these has been verified on Windows.
+- If sign-in fails, the keys show **SIGN IN**. Run `t3 auth session issue --token-only` and paste the result into **Paste a sign-in token instead**.
+- Logs are in `%APPDATA%\Elgato\StreamDeck\logs\`. If something doesn't work, please open an issue with the T3 Deck log lines. They never contain your token; don't paste one.
 
 ## Set up the keys
 
@@ -92,11 +102,11 @@ Every key's settings panel shows the same shared settings:
 - **Show:** whether working threads and idle threads get keys. Threads that need you always get one.
 - **Motion:** blinking for approvals and questions, and animation for working threads
 - **Prompts:** one prompt per line; the first nine appear on the deck
-- **t3 command** and **T3 home:** where to find the `t3` tool and T3 Code's data folder (defaults `~/.local/bin/t3` and `~/.t3`)
+- **t3 command** and **T3 home:** where to find the `t3` tool and T3 Code's data folder. Leave the t3 command empty (**Automatic**) to use `~/.local/bin/t3` on macOS or T3 Code's own launcher on Windows. T3 home defaults to `~/.t3`.
 
 ## Known limitations
 
-- macOS only, and only against T3 Code on the same machine
+- Only T3 Code on the same machine. Windows support is experimental and untested (see above).
 - Stop and Prompts use command details that have not yet been checked against a live T3 Code (see `src/backend/t3/verified.ts`). Try them on a throwaway thread first.
 - A prompt to a thread that is still working is refused rather than queued, so it can never clear a pending approval.
 
@@ -104,7 +114,7 @@ Every key's settings panel shows the same shared settings:
 
 - **OFFLINE:** T3 Code isn't running, or the plugin can't find it. The plugin reads `~/.t3/userdata/server-runtime.json`; change **T3 home** if your data lives elsewhere. Press **Reconnect** in the settings panel to retry immediately.
 - **STALE:** nothing arrived from T3 Code for 20 seconds. The plugin drops the connection and reconnects on its own.
-- **Logs:** `~/Library/Logs/ElgatoStreamDeck/com.relaunch.t3-deck*.log`. The plugin never writes tokens or connection URLs to them.
+- **Logs:** `~/Library/Logs/ElgatoStreamDeck/com.relaunch.t3-deck*.log` on macOS, `%APPDATA%\Elgato\StreamDeck\logs\` on Windows. The plugin never writes tokens or connection URLs to them.
 
 ## Development
 
