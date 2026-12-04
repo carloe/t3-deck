@@ -30,8 +30,6 @@ export class Runtime {
 	#backendStarted = false;
 	#started = false;
 	#tick: ReturnType<typeof setInterval> | null = null;
-	/** Stop or prompt commands awaiting their result. */
-	#inflight = 0;
 
 	constructor(
 		private readonly backend: Backend,
@@ -52,7 +50,12 @@ export class Runtime {
 				// A property inspector change that arrived first is newer than this reply.
 				if (!this.#loaded) this.#applyGlobal(s);
 			},
-			() => this.sd.logger.warn("could not read the global settings"),
+			// SDK 3.0.7's getGlobalSettings only ever resolves, so this path is effectively unreachable;
+			// if it does fail, run on defaults rather than leave every key at "connecting".
+			() => {
+				this.sd.logger.warn("could not read the global settings; using defaults");
+				if (!this.#loaded) this.#applyGlobal({});
+			},
 		);
 	}
 
@@ -94,17 +97,11 @@ export class Runtime {
 	}
 
 	async press(target: KeyTarget, alert: () => Promise<void>): Promise<void> {
-		// One command at a time: a second Stop or prompt press while one is out would send it twice.
-		if (this.#inflight > 0 && this.#isCommandKey(target)) return;
+		// The controller refuses a second Stop or prompt press while a command is in flight.
 		await this.#run(this.controller.press(target), target, alert);
 	}
 
 	// ---- internals -----------------------------------------------------------------------------
-
-	#isCommandKey(target: KeyTarget): boolean {
-		if (target.kind === "stop") return true;
-		return target.kind === "slot" && this.controller.face(target).band?.word === "PROMPT";
-	}
 
 	async #run(effects: Effect[], target: KeyTarget, alert: () => Promise<void>): Promise<void> {
 		for (const e of effects) {
@@ -116,7 +113,7 @@ export class Runtime {
 					await this.#safely(() => this.backend.openApp(), "could not open T3 Code");
 					break;
 				case "retrySignIn":
-					this.backend.reconnect();
+					await this.#safely(async () => this.backend.reconnect(), "could not reconnect");
 					break;
 				case "alert":
 					await this.#safely(alert, "could not show the alert");
@@ -125,13 +122,11 @@ export class Runtime {
 				case "prompt": {
 					const mode = e.type === "prompt" ? e.mode : undefined;
 					let result: CommandResult;
-					this.#inflight++;
 					try {
 						result = e.type === "stop" ? await this.backend.stop(e.threadId) : await this.backend.prompt(e.threadId, e.text, e.mode);
 					} catch {
+						// commandDone must still run, or the controller would hold the command in flight forever.
 						result = { ok: false, error: "failed" };
-					} finally {
-						this.#inflight--;
 					}
 					if (!result.ok) this.sd.logger.warn(`${e.type} command failed`);
 					await this.#run(this.controller.commandDone(e.type, target, result, mode), target, alert);

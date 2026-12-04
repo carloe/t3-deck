@@ -103,6 +103,17 @@ describe("Runtime", () => {
 		expect(rt.settings().t3Home).toBe("/custom");
 	});
 
+	it("if the stored settings cannot be read, the backend starts on defaults", async () => {
+		const { backend, rt } = make();
+		streamDeck.settings.getGlobalSettings.mockImplementation(async () => { throw new Error("no"); });
+		rt.start();
+		await settle();
+		expect(streamDeck.logger.warn).toHaveBeenCalledWith("could not read the global settings; using defaults");
+		rt.register("a", slot(0), apply());
+		expect(backend.start).toHaveBeenCalledTimes(1);
+		expect(rt.settings().t3Home).toBe("~/.t3");
+	});
+
 	it("global settings change of t3Home calls backend.reconnect", async () => {
 		const { backend, rt } = make({ t3Home: "~/.t3" });
 		rt.start();
@@ -256,7 +267,7 @@ describe("Runtime effects", () => {
 		expect(controller.face(STOP).band?.word).toBe("REFUSED");
 	});
 
-	it("while a stop is in flight, further Stop presses do nothing", async () => {
+	it("while a stop is in flight, further Stop presses reach the controller and send nothing", async () => {
 		const { backend, controller, rt } = await liveWith([workingRow("t1")]);
 		const pending = deferred<{ ok: true }>();
 		backend.stop.mockReturnValueOnce(pending.promise);
@@ -269,36 +280,53 @@ describe("Runtime effects", () => {
 		const press = vi.spyOn(controller, "press");
 		await rt.press(STOP, alertFn()); // would re-arm
 		await rt.press(STOP, alertFn()); // would send a second stop
-		expect(press).not.toHaveBeenCalled();
+		expect(press.mock.results.map((r) => r.value)).toEqual([[], []]);
 		expect(backend.stop).toHaveBeenCalledTimes(1);
 
 		pending.resolve({ ok: true });
 		await first;
 		expect(controller.face(STOP).band?.word).toBe("SENT");
 		await rt.press(STOP, alertFn()); // free again: arms
-		expect(press).toHaveBeenCalledTimes(1);
+		await rt.press(STOP, alertFn()); // and stops
+		expect(backend.stop).toHaveBeenCalledTimes(2);
 	});
 
-	it("while a prompt is in flight, prompt keys and Stop do nothing", async () => {
+	it("while a prompt is in flight, prompt keys (even one showing SENT) and Stop send nothing", async () => {
 		const { backend, controller, rt } = await liveWith([doneRow("t1")], { prompts: "continue\ncommit" });
-		const pending = deferred<{ ok: true }>();
-		backend.prompt.mockReturnValueOnce(pending.promise);
 		await rt.press(slot(0), alertFn()); // select t1
 		await rt.press(PROMPTS, alertFn()); // prompts page
-		const first = rt.press(slot(0), alertFn()); // "continue", held in flight
-		await settle();
-		expect(backend.prompt).toHaveBeenCalledWith("t1", "continue", "start");
+		await rt.press(slot(0), alertFn()); // prompt A: "continue", done
+		expect(controller.face(slot(0)).band?.word).toBe("SENT");
 
-		await rt.press(slot(0), alertFn());
-		await rt.press(slot(1), alertFn());
+		const pending = deferred<{ ok: true }>();
+		backend.prompt.mockReturnValueOnce(pending.promise);
+		const second = rt.press(slot(1), alertFn()); // prompt B: "commit", held in flight
+		await settle();
+		expect(backend.prompt).toHaveBeenCalledTimes(2);
+
+		await rt.press(slot(0), alertFn()); // A, showing its SENT flash
+		await rt.press(slot(1), alertFn()); // B again
 		await rt.press(STOP, alertFn());
-		expect(backend.prompt).toHaveBeenCalledTimes(1);
+		expect(backend.prompt).toHaveBeenCalledTimes(2);
 		expect(controller.face(STOP).band?.word).toBe("STOP"); // not armed
 
 		pending.resolve({ ok: true });
-		await first;
-		expect(controller.face(slot(0)).band?.word).toBe("SENT");
-		expect(backend.prompt).toHaveBeenCalledTimes(1);
+		await second;
+		expect(controller.face(slot(1)).band?.word).toBe("SENT");
+		await rt.press(slot(0), alertFn());
+		expect(backend.prompt).toHaveBeenCalledTimes(3);
+	});
+
+	it("a retrySignIn whose reconnect throws does not reject the press", async () => {
+		const { backend, rt } = make();
+		rt.start();
+		await settle();
+		rt.register("a", slot(0), apply());
+		backend.status.emit({ kind: "signin" });
+		backend.reconnect.mockImplementationOnce(() => { throw new Error("boom"); });
+		await expect(rt.press(slot(0), alertFn())).resolves.toBeUndefined();
+		expect(backend.reconnect).toHaveBeenCalledTimes(1);
+		expect(streamDeck.logger.warn).toHaveBeenCalledWith("could not reconnect");
 	});
 
 	it("a press whose alert rejects does not throw", async () => {

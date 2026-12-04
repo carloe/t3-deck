@@ -537,6 +537,64 @@ describe("prompts", () => {
 
 // ---- stop -----------------------------------------------------------------------------------
 
+// ---- commands in flight ---------------------------------------------------------------------
+
+describe("commands in flight", () => {
+	const opts = { settings: { prompts: "continue\ncommit\npush" } };
+	const all = (c: DeckController): string =>
+		JSON.stringify([...Array.from({ length: 10 }, (_, i) => c.face(slot(i))), c.face(STOP), c.face(PROMPTS), c.face(NEXT_ALL)]);
+
+	it("while a prompt is in flight, prompt keys (even one showing SENT) and Stop return [] and change nothing", () => {
+		const c = make([row("i", "IDLE")], opts);
+		c.press(slot(0));
+		c.press(PROMPTS);
+		expect(c.press(slot(0))).toEqual([{ type: "prompt", threadId: "i", text: "continue", mode: "start" }]);
+		c.commandDone("prompt", slot(0), { ok: true }, "start");
+		expect(word(c.face(slot(0)))).toBe("SENT");
+		expect(c.press(slot(1))).toEqual([{ type: "prompt", threadId: "i", text: "commit", mode: "start" }]); // B, in flight
+
+		const before = all(c);
+		expect(c.press(slot(0))).toEqual([]); // A, showing its flash
+		expect(c.press(slot(1))).toEqual([]); // B again
+		expect(c.press(slot(2))).toEqual([]);
+		expect(c.press(STOP)).toEqual([]); // would arm
+		expect(all(c)).toBe(before);
+
+		c.commandDone("prompt", slot(1), { ok: true }, "start");
+		expect(c.press(slot(2))).toEqual([{ type: "prompt", threadId: "i", text: "push", mode: "start" }]);
+	});
+
+	it("while a stop is in flight, Stop and prompt keys return [] and change nothing", () => {
+		const c = make([row("w", "WORKING")], opts);
+		c.press(slot(0));
+		c.press(STOP);
+		expect(c.press(STOP)).toEqual([{ type: "stop", threadId: "w" }]);
+		c.press(PROMPTS);
+
+		const before = all(c);
+		expect(c.press(STOP)).toEqual([]);
+		expect(c.press(STOP)).toEqual([]);
+		expect(c.press(slot(0))).toEqual([]);
+		expect(all(c)).toBe(before);
+
+		c.commandDone("stop", STOP, { ok: true });
+		expect(c.press(slot(0))).toEqual([{ type: "prompt", threadId: "w", text: "continue", mode: "queue" }]);
+		c.commandDone("prompt", slot(0), { ok: true }, "queue");
+		expect(c.press(STOP)).toEqual([]); // arms again
+		expect(c.press(STOP)).toEqual([{ type: "stop", threadId: "w" }]);
+	});
+
+	it("other keys keep working while a command is in flight", () => {
+		const c = make([row("w", "WORKING")], opts);
+		c.press(slot(0));
+		c.press(PROMPTS);
+		c.press(slot(0));
+		expect(c.press(slot(9))).toEqual([]); // TARGET → home
+		expect(word(c.face(PROMPTS))).toBe("PROMPTS");
+		expect(c.press(slot(0))).toEqual([{ type: "open", threadId: "w" }]);
+	});
+});
+
 describe("stop", () => {
 	it("STOP footer is 2 taps", () => {
 		const c = make([row("w", "WORKING")]);

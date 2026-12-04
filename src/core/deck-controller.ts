@@ -294,6 +294,8 @@ export class DeckController {
 			case "live":
 				return [{ type: "openApp" }];
 		}
+		// One command at a time: while a stop or prompt is out, Stop is inert (no arming, no flash).
+		if (t.kind === "stop" && this.#inflight.size > 0) return [];
 		if (this.#inactive()) return alert();
 		switch (t.kind) {
 			case "next":
@@ -351,7 +353,8 @@ export class DeckController {
 			return [];
 		}
 		const text = promptList(this.#settings)[p];
-		if (text === undefined) return [];
+		// A prompt key (even one showing a flash) does nothing while a stop or prompt is out.
+		if (text === undefined || this.#inflight.size > 0) return [];
 		const key = `slot:${p}`;
 		const sel = this.#selected === null ? undefined : this.#byId.get(this.#selected);
 		const g = canPrompt(sel, this.#status, this.#refuseWorking);

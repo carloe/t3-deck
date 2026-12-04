@@ -2,8 +2,8 @@ import streamDeck, { type KeyAction, type KeyDownEvent, SingletonAction, type Wi
 import type { KeyTarget } from "../core/deck-controller.js";
 import type { Runtime } from "../runtime.js";
 
-/** Action settings as the SDK delivers them: untrusted JSON, parsed by the action that has any. */
-export type Settings = Awaited<ReturnType<typeof streamDeck.settings.getGlobalSettings>>;
+/** The SDK's JSON object type (action settings arrive as untrusted JSON; Next parses its own). */
+export type JsonObject = Awaited<ReturnType<typeof streamDeck.settings.getGlobalSettings>>;
 
 /**
  * Shared key behaviour: every T3 Deck action is a key whose face comes from the deck controller.
@@ -15,7 +15,7 @@ export abstract class DeckAction extends SingletonAction {
 	}
 
 	/** Which part of the deck this key shows, from its position or its settings. */
-	protected abstract targetOf(action: KeyAction<Settings>, settings: Settings): KeyTarget;
+	protected abstract targetOf(action: KeyAction<JsonObject>, settings: JsonObject): KeyTarget;
 
 	override onWillAppear(ev: WillAppearEvent): void {
 		if (!ev.action.isKey()) return;
