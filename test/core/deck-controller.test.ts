@@ -1180,6 +1180,15 @@ describe("selection follows T3", () => {
 		expect(target(c)).toBe("p");
 	});
 
+	it("a deck press holds against an open stamped ahead of this Mac's clock", () => {
+		const c = follow([at("a", "IDLE", -5000), at("b", "IDLE", 5000)]);
+		expect(target(c)).toBe("b");
+		const pa = [0, 1].find((p) => c.face(slot(p)).lines?.bottom === "a")!;
+		c.press(slot(pa));
+		advance(c, 1000);
+		expect(target(c)).toBe("a");
+	});
+
 	it("a removed selection stays clear", () => {
 		const c = follow([at("a", "IDLE", -5000), at("b", "IDLE", -1000)]);
 		expect(target(c)).toBe("b");

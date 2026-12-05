@@ -390,6 +390,17 @@ export class DeckController {
 		this.#selectedAt = newest.openedAt;
 	}
 
+	/**
+	 * A deck press outranks every open seen so far, even one stamped ahead of this Mac's clock
+	 * (a phone running fast); only a later open moves the selection again.
+	 */
+	#pressSelect(id: string): void {
+		this.#select(id);
+		let newest = this.#now();
+		for (const t of this.#all) if (t.openedAt !== null && t.openedAt > newest) newest = t.openedAt;
+		this.#selectedAt = newest;
+	}
+
 	#select(id: string): void {
 		if (this.#armed && this.#armed.threadId !== id) this.#armed = null;
 		this.#selected = id;
@@ -466,8 +477,7 @@ export class DeckController {
 		const entry = this.#layout.assignment.get(p);
 		const thread = entry && this.#byId.get(entry.threadId);
 		if (!thread) return [];
-		this.#select(thread.id);
-		this.#selectedAt = this.#now();
+		this.#pressSelect(thread.id);
 		const i = nextQueue(this.#all, "all").findIndex((q) => q.id === thread.id);
 		this.#cursor = { lastId: thread.id, lastIndex: Math.max(0, i), at: this.#now() };
 		return [{ type: "open", threadId: thread.openId }];
@@ -494,8 +504,7 @@ export class DeckController {
 		const r = pickNext(nextQueue(this.#all, scope), this.#cursor, this.#now());
 		if (!r.thread) return [];
 		this.#cursor = r.cursor;
-		this.#select(r.thread.id);
-		this.#selectedAt = this.#now();
+		this.#pressSelect(r.thread.id);
 		this.#setMode("home");
 		return [{ type: "open", threadId: r.thread.openId }];
 	}
