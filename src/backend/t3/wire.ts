@@ -6,6 +6,14 @@ export interface T3PendingRequest {
 	userOnly?: boolean;
 }
 
+/** A background command or task a run left behind; `awaited` means the agent wakes when it ends. */
+export interface T3BackgroundTask {
+	taskId: string;
+	kind: string;
+	description?: string;
+	awaited: boolean;
+}
+
 export interface T3Lineage {
 	parentThreadId: string | null;
 	relationshipToParent: "fork" | "subagent" | null;
@@ -22,6 +30,8 @@ export interface T3Thread {
 	status: string;
 	activeRunId: string | null;
 	pendingRuntimeRequest: T3PendingRequest | null;
+	/** Absent on servers that predate it. */
+	pendingBackgroundTasks?: T3BackgroundTask[];
 	lastError: unknown;
 	usageLimitResetAt: string | null;
 	latestRunStartedAt: string | null;

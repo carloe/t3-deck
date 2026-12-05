@@ -16,6 +16,11 @@ function badgeFor(providerInstanceId: string): string {
 	return (providerInstanceId[0] ?? "?").toUpperCase();
 }
 
+/** T3 Code shows these threads as waiting: the run ended, but the agent wakes when the task does. */
+function awaitsBackgroundTask(t: T3Thread): boolean {
+	return t.pendingBackgroundTasks?.some((b) => b.awaited) ?? false;
+}
+
 export function deriveThread(t: T3Thread, projectTitle: string, now: number, g: GlobalSettings): DerivedThread {
 	let state: DeckState;
 	let since: string;
@@ -28,7 +33,7 @@ export function deriveThread(t: T3Thread, projectTitle: string, now: number, g: 
 		state = ASK_KINDS.has(r.kind) ? "ASK" : "APPROVE";
 		since = r.createdAt;
 		blinks = r.blocking !== false;
-	} else if (t.activeRunId != null || WORKING_STATUSES.has(t.status)) {
+	} else if (t.activeRunId != null || WORKING_STATUSES.has(t.status) || awaitsBackgroundTask(t)) {
 		state = "WORKING";
 		since = t.latestRunStartedAt ?? t.updatedAt;
 	} else if (t.status === "failed" || (t.lastError !== null && t.lastError !== undefined) || usageLimited) {

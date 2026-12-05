@@ -66,6 +66,18 @@ describe("deriveThread", () => {
 		const r = d({ activeRunId: "run", lastError: "boom", latestRunStartedAt: T(-2) });
 		expect([r.state, r.bucket, r.since]).toEqual(["WORKING", 4, T(-2)]);
 	});
+	it("an awaited background task keeps a finished thread WORKING", () => {
+		const bg = (awaited: boolean) => [{ taskId: "t1", kind: "command", description: "wait", awaited }];
+		const r = d({ status: "completed", latestRunStartedAt: T(-25), latestRunCompletedAt: T(-24), lastVisitedAt: T(-24), pendingBackgroundTasks: bg(true) });
+		expect([r.state, r.bucket, r.since, r.counted]).toEqual(["WORKING", 4, T(-25), true]);
+		expect(d({ latestRunCompletedAt: T(-24), lastVisitedAt: T(-24), pendingBackgroundTasks: bg(false) }).state).toBe("IDLE");
+		expect(d({ latestRunCompletedAt: T(-24), lastVisitedAt: T(-24), pendingBackgroundTasks: [] }).state).toBe("IDLE");
+		expect(d({ latestRunCompletedAt: T(-24), lastVisitedAt: T(-24) }).state).toBe("IDLE");
+	});
+	it("a pending request beats an awaited background task", () => {
+		const r = d({ pendingRuntimeRequest: req("command"), pendingBackgroundTasks: [{ taskId: "t1", kind: "command", description: "wait", awaited: true }] });
+		expect(r.state).toBe("APPROVE");
+	});
 	it("failed, not yet visited: bucket 2, unseen", () => {
 		const r = d({ status: "failed", latestRunCompletedAt: T(-10), lastVisitedAt: T(-20) });
 		expect([r.state, r.bucket, r.seen]).toEqual(["FAILED", 2, false]);
