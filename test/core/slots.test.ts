@@ -7,7 +7,7 @@ function mk(id: string, bucket: Bucket): DerivedThread {
 		id, openId: id, projectId: "p", projectTitle: "p", title: id,
 		state: "WORKING", bucket, since: "2026-12-03T12:00:00Z", blinks: false, seen: false,
 		usageLimitResetAt: null, badge: "C", pinned: false, updatedAt: "2026-12-03T12:00:00Z",
-		activeRunId: null, listed: true, fresh: false, shown: true, counted: true,
+		activeRunId: null, openedAt: null, listed: true, fresh: false, shown: true, counted: true,
 	};
 }
 const list = (n: number, bucket: Bucket = 4, prefix = "t") =>

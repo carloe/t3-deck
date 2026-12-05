@@ -150,3 +150,22 @@ describe("deriveAll", () => {
 		expect(deriveAll(s, NOW, g).map((x) => x.projectTitle)).toEqual(["Purr"]);
 	});
 });
+
+describe("openedAt", () => {
+	it("carries opens.openedAt", () => {
+		expect(d({ opens: { openedAt: 1796457069638 } }).openedAt).toBe(1796457069638);
+	});
+	it("null when the row has no opens", () => {
+		expect(d({ opens: null }).openedAt).toBeNull();
+		expect(d({ opens: undefined }).openedAt).toBeNull();
+	});
+	it("null for a subagent, side chat or workflow step", () => {
+		const opens = { openedAt: 5 };
+		const lineages: T3Thread["lineage"][] = [
+			{ parentThreadId: "root", relationshipToParent: "subagent", rootThreadId: "root" },
+			{ parentThreadId: "root", relationshipToParent: null, rootThreadId: "root", sideChat: true },
+			{ parentThreadId: null, relationshipToParent: null, rootThreadId: "root", workflowStep: true },
+		];
+		for (const lineage of lineages) expect(d({ opens, lineage }).openedAt).toBeNull();
+	});
+});

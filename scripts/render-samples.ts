@@ -18,7 +18,7 @@ function thread(project: string, title: string, state: DeckState, ageSec: number
 	return {
 		id: `${project}-${title}`, openId: `${project}-${title}`, projectId: project, projectTitle: project, title, state,
 		bucket: 3, since: iso, blinks: false, seen: false, usageLimitResetAt: null, badge: "", pinned: false, updatedAt: iso,
-		activeRunId: null, listed: true, fresh: false, shown: true, counted: true, ...o,
+		activeRunId: null, openedAt: null, listed: true, fresh: false, shown: true, counted: true, ...o,
 	};
 }
 

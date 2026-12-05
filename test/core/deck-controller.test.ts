@@ -28,6 +28,7 @@ function row(id: string, kind: Kind, o: { project?: string; min?: number; extra?
 		status: "idle",
 		activeRunId: null,
 		pendingRuntimeRequest: null,
+		opens: null,
 		lastError: null,
 		usageLimitResetAt: null,
 		latestRunStartedAt: null,

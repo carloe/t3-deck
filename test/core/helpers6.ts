@@ -21,6 +21,7 @@ export function mk(id: string, state: DeckState, waitMin = 1, extra: Partial<Der
 		pinned: false,
 		updatedAt: ago(0),
 		activeRunId: null,
+		openedAt: null,
 		listed: true, fresh: false,
 		shown: true,
 		counted: true,

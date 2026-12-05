@@ -35,6 +35,8 @@ export interface T3Thread {
 	deletedAt: string | null;
 	updatedAt: string;
 	lineage: T3Lineage;
+	/** When a T3 Code client last showed the thread; recorded only while its window has focus. */
+	opens?: { openedAt: number } | null;
 }
 
 /** Mapped from the wire `title ?? name` at the edge. */

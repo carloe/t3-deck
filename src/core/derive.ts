@@ -88,6 +88,7 @@ export function deriveThread(t: T3Thread, projectTitle: string, now: number, g: 
 		pinned: t.pinnedAt != null,
 		updatedAt: t.updatedAt,
 		activeRunId: t.activeRunId,
+		openedAt: unlistedLineage ? null : (t.opens?.openedAt ?? null),
 		listed,
 		fresh:
 			state === "IDLE" &&

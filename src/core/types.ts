@@ -18,6 +18,8 @@ export interface DerivedThread {
 	pinned: boolean;
 	updatedAt: string;
 	activeRunId: string | null;
+	/** When T3 Code last showed this thread (ms epoch); null if never, or for lineage T3 never lists. */
+	openedAt: number | null;
 	/** Not archived/deleted/settled (unless override "active")/snoozed, and lineage T3 lists. */
 	listed: boolean;
 	/** IDLE and its last run finished within the fresh-idle window: your turn, recently. */
