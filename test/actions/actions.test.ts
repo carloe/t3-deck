@@ -162,6 +162,35 @@ describe("actions", () => {
 		backend.dispose();
 	});
 
+	it("the controller learns which thread keys exist as they appear and disappear", async () => {
+		const { rt, controller } = world();
+		const setKeys = vi.spyOn(controller, "setSlotKeys");
+		const slots = new SlotAction(rt);
+		const keys = [0, 1, 2].map((column) => fakeKey(`k${column}`, { row: 0, column }));
+		for (const k of keys) await slots.onWillAppear(ev(k));
+		await new LiveAction(rt).onWillAppear(ev(fakeKey("l", { row: 2, column: 4 })));
+		await vi.advanceTimersByTimeAsync(300);
+		expect(setKeys).toHaveBeenCalledTimes(1);
+		expect([...setKeys.mock.lastCall![0]].sort()).toEqual([0, 1, 2]);
+		await slots.onWillDisappear(ev(keys[1]));
+		await vi.advanceTimersByTimeAsync(300);
+		expect([...setKeys.mock.lastCall![0]].sort()).toEqual([0, 2]);
+	});
+
+	it("a profile page switch (every key leaves, then returns) never shrinks the thread keys", async () => {
+		const { rt, controller } = world();
+		const setKeys = vi.spyOn(controller, "setSlotKeys");
+		const slots = new SlotAction(rt);
+		const keys = [0, 1, 2, 3, 4].map((column) => fakeKey(`k${column}`, { row: 0, column }));
+		for (const k of keys) await slots.onWillAppear(ev(k));
+		await vi.advanceTimersByTimeAsync(300);
+		for (const k of keys) await slots.onWillDisappear(ev(k));
+		await vi.advanceTimersByTimeAsync(300);
+		for (const k of keys) await slots.onWillAppear(ev(k));
+		await vi.advanceTimersByTimeAsync(300);
+		for (const call of setKeys.mock.calls) expect(call[0].length === 0 || call[0].length === 5).toBe(true);
+	});
+
 	it("the T3 server version reaches the controller, at start and on change", async () => {
 		const backend = new FakeBackend();
 		backend.info.emit({ serverVersion: "0.1.13" });

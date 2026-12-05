@@ -63,10 +63,10 @@ export interface DeckView {
 	drawIn: ReadonlyMap<string, number>;
 	bounce: ReadonlyMap<Scope, number>;
 	prompts: readonly string[];
+	/** Thread key positions present in the profile, in fill order; the last is MORE and TARGET. */
+	slotKeys: readonly number[];
 }
 
-const SLOT_KEYS = 10;
-const TARGET_POSITION = 9;
 
 export function keyOf(t: KeyTarget): string {
 	switch (t.kind) {
@@ -118,7 +118,8 @@ export function viewFace(v: DeckView, t: KeyTarget): KeyFace {
 }
 
 function slotFace(v: DeckView, p: number): KeyFace {
-	if (!(p >= 0 && p < SLOT_KEYS)) return BLANK;
+	const index = v.slotKeys.indexOf(p);
+	if (index < 0) return BLANK;
 	const flash = flashOf(v, { kind: "slot", position: p });
 	if (flash) return flash;
 	switch (v.status.kind) {
@@ -134,17 +135,17 @@ function slotFace(v: DeckView, p: number): KeyFace {
 	const blink = v.settings.blink;
 	const animate = v.settings.animateWorking && !v.frozen;
 	if (v.mode === "projects") {
-		const pk = v.projects[p];
+		const pk = v.projects[index];
 		return pk ? projectFace(pk, { now: v.faceNow, blink, animate }) : BLANK;
 	}
 	if (v.mode === "prompts") {
-		if (p === TARGET_POSITION) return targetFace(v.selected, v.faceNow);
-		const text = v.prompts[p];
+		if (index === v.slotKeys.length - 1) return targetFace(v.selected, v.faceNow);
+		const text = v.prompts[index];
 		return text === undefined ? BLANK : promptFace(text, v.selected?.projectTitle ?? null);
 	}
 
 	if (v.layout.assignment.size === 0 && v.held.size === 0) return p === 0 ? statusFace("T3") : BLANK;
-	if (v.layout.showMore && p === SLOT_KEYS - 1) return controlFace("MORE", `page ${v.layout.page + 1}/${v.layout.pageCount}`);
+	if (v.layout.showMore && index === v.slotKeys.length - 1) return controlFace("MORE", `page ${v.layout.page + 1}/${v.layout.pageCount}`);
 	const entry = v.layout.assignment.get(p);
 	const thread = entry && v.byId.get(entry.threadId);
 	if (!thread) {

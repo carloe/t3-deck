@@ -9,8 +9,8 @@ export interface SlotLayout {
 	showMore: boolean;
 }
 
-const KEYS = 10;
-const PAGED_CAPACITY = 9;
+/** Every thread key position on a 5 × 3 deck (the top two rows). */
+export const ALL_SLOT_KEYS: readonly number[] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 
 /**
  * Keys stay put: a thread on this page keeps the key it had, whatever its state does, so a key
@@ -19,16 +19,23 @@ const PAGED_CAPACITY = 9;
  *
  * `held` (key → thread id) marks keys kept for snoozed threads: the thread takes its key back
  * when it returns, and newcomers use such a key only once no blank key is left.
+ *
+ * `keys` are the thread key positions that exist in the profile, in fill order. With more threads
+ * than keys, the last key becomes MORE and each page holds one fewer.
  */
 export function assignSlots(
 	prev: SlotAssignment,
 	ordered: readonly DerivedThread[],
 	page: number,
 	held: ReadonlyMap<number, string> = new Map(),
+	keys: readonly number[] = ALL_SLOT_KEYS,
 ): SlotLayout {
-	const showMore = ordered.length > KEYS;
-	const capacity = showMore ? PAGED_CAPACITY : KEYS;
-	const pageCount = Math.max(1, Math.ceil(ordered.length / capacity));
+	// MORE needs a key of its own beside at least one thread key.
+	const showMore = keys.length > 1 && ordered.length > keys.length;
+	const usable = showMore ? keys.slice(0, -1) : keys;
+	const capacity = usable.length;
+	const exists = new Set(usable);
+	const pageCount = showMore ? Math.ceil(ordered.length / capacity) : 1;
 	const p = Math.min(Math.max(0, Math.trunc(page) || 0), pageCount - 1);
 	const set = ordered.slice(p * capacity, p * capacity + capacity);
 
@@ -37,7 +44,7 @@ export function assignSlots(
 	const byId = new Map(set.map((t) => [t.id, t]));
 
 	for (const [slot, prevEntry] of prev) {
-		if (slot < 0 || slot >= capacity) continue;
+		if (!exists.has(slot)) continue;
 		const t = byId.get(prevEntry.threadId);
 		if (!t || placed.has(t.id)) continue;
 		next.set(slot, { threadId: t.id });
@@ -45,14 +52,14 @@ export function assignSlots(
 	}
 
 	for (const [slot, threadId] of held) {
-		if (slot < 0 || slot >= capacity || next.has(slot)) continue;
+		if (!exists.has(slot) || next.has(slot)) continue;
 		const t = byId.get(threadId);
 		if (!t || placed.has(t.id)) continue;
 		next.set(slot, { threadId: t.id });
 		placed.add(t.id);
 	}
 
-	const free = Array.from({ length: capacity }, (_, i) => i).filter((i) => !next.has(i));
+	const free = usable.filter((i) => !next.has(i));
 	const blankFirst = [...free.filter((i) => !held.has(i)), ...free.filter((i) => held.has(i))];
 	for (const t of set) {
 		if (placed.has(t.id)) continue;

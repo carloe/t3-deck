@@ -8,6 +8,8 @@ import { type GlobalSettings, parseGlobal } from "./settings.js";
 type JsonObject = Awaited<ReturnType<typeof streamDeck.settings.getGlobalSettings>>;
 
 const TICK_MS = 250;
+/** Keys appear and leave in bursts (startup, a profile page switch); act on the set once it settles. */
+const SLOT_KEYS_SETTLE_MS = 200;
 /** Home keys are saved this long after they last changed, so a burst of changes is one write. */
 export const SAVE_SLOTS_MS = 2000;
 /** Settings the backend reads when it connects: a change means connecting again. */
@@ -44,6 +46,7 @@ export class Runtime {
 	#backendStarted = false;
 	#started = false;
 	#tick: ReturnType<typeof setInterval> | null = null;
+	#slotKeysTimer: ReturnType<typeof setTimeout> | null = null;
 	/** The plugin's latest issued* values: what a property inspector write is corrected back to. */
 	#issued: Partial<Record<(typeof ISSUED_FIELDS)[number], unknown>> = {};
 	/** Keys whose property inspector is open. */
@@ -121,18 +124,36 @@ export class Runtime {
 	register(keyId: string, target: KeyTarget, apply: Apply): void {
 		const key: Key = { target, apply, json: null };
 		this.#keys.set(keyId, key);
+		if (target.kind === "slot") this.#sendSlotKeys();
 		this.#paint(keyId, key);
 		if (this.#tick === null) this.#tick = setInterval(() => this.controller.tick(), TICK_MS);
 		this.#maybeStartBackend();
 	}
 
 	unregister(keyId: string): void {
+		const was = this.#keys.get(keyId);
 		this.#keys.delete(keyId);
+		if (was?.target.kind === "slot") this.#sendSlotKeys();
 		this.painter.forget(keyId);
 		if (this.#keys.size === 0 && this.#tick !== null) {
 			clearInterval(this.#tick);
 			this.#tick = null;
 		}
+		// No keys at all: an empty set would be ignored anyway, so leave no timer behind.
+		if (this.#keys.size === 0 && this.#slotKeysTimer !== null) {
+			clearTimeout(this.#slotKeysTimer);
+			this.#slotKeysTimer = null;
+		}
+	}
+
+	/** The thread key positions present now, so the deck lays threads only on keys that exist. */
+	#sendSlotKeys(): void {
+		if (this.#slotKeysTimer !== null) clearTimeout(this.#slotKeysTimer);
+		this.#slotKeysTimer = setTimeout(() => {
+			this.#slotKeysTimer = null;
+			const positions = [...this.#keys.values()].flatMap((k) => (k.target.kind === "slot" ? [k.target.position] : []));
+			this.controller.setSlotKeys(positions);
+		}, SLOT_KEYS_SETTLE_MS);
 	}
 
 	updateTarget(keyId: string, target: KeyTarget): void {

@@ -10,7 +10,7 @@ import { orderThreads } from "./order.js";
 import { projectKeys } from "./projects.js";
 import { hasOpenOrderFix } from "./server-features.js";
 import { emptyShell, type ShellState } from "./shell-store.js";
-import { assignSlots, type SlotLayout } from "./slots.js";
+import { ALL_SLOT_KEYS, assignSlots, type SlotLayout } from "./slots.js";
 import type { GoneWord } from "../render/faces.js";
 import type { DeckState, DerivedThread } from "./types.js";
 
@@ -36,7 +36,6 @@ export const GONE_MS = 3000;
 export const ARM_MS = 3000;
 export const ONE_SHOT_MS = 450;
 const SLOT_KEYS = 10;
-const TARGET_POSITION = 9;
 const SCOPES: readonly Scope[] = ["approvals", "all"];
 const alert = (): Effect[] => [{ type: "alert" }];
 
@@ -77,6 +76,8 @@ export class DeckController {
 	#selectedAt = Number.NEGATIVE_INFINITY;
 	/** The server records every thread switch, so the selection follows T3 Code too. */
 	#followOpens = false;
+	/** Thread key positions present in the profile, in fill order. */
+	#slotKeys: readonly number[] = ALL_SLOT_KEYS;
 	#cursor: NextCursor = { lastId: null, lastIndex: 0, at: 0 };
 	#armed: (ArmedStop & { project: string; step: 1 | 0.67 | 0.33 }) | null = null;
 	#flashes = new Map<string, Flash>();
@@ -124,6 +125,18 @@ export class DeckController {
 				.filter(([k]) => Number.isInteger(k) && k >= 0 && k < SLOT_KEYS);
 			this.#restore = new Map(saved);
 		}
+		this.#recompute();
+		this.#emit();
+	}
+
+	/**
+	 * The thread key positions present in the profile. An empty set (the profile page left, keys
+	 * not yet back) keeps the current one, so the layout survives a page switch.
+	 */
+	setSlotKeys(keys: readonly number[]): void {
+		const next = [...new Set(keys)].filter((k) => Number.isInteger(k) && k >= 0 && k < SLOT_KEYS).sort((a, b) => a - b);
+		if (next.length === 0 || next.join() === this.#slotKeys.join()) return;
+		this.#slotKeys = next;
 		this.#recompute();
 		this.#emit();
 	}
@@ -242,7 +255,7 @@ export class DeckController {
 		const home = this.#filter === null ? this.#shown : this.#shown.filter((t) => t.projectId === this.#filter);
 		if (this.#mode === "home") this.#holdSnoozed(before, now);
 		const held = new Map([...this.#held].map(([k, h]) => [k, h.threadId]));
-		this.#layout = assignSlots(prevAssignment, home, this.#page, held);
+		this.#layout = assignSlots(prevAssignment, home, this.#page, held, this.#slotKeys);
 		this.#page = this.#layout.page;
 		this.#releaseHeld(now);
 		if (this.#mode === "home") this.#flashGone(before, now);
@@ -309,9 +322,9 @@ export class DeckController {
 	 * any other key.
 	 */
 	#releaseHeld(now: number): void {
-		const capacity = this.#layout.showMore ? SLOT_KEYS - 1 : SLOT_KEYS;
+		const usable = new Set(this.#layout.showMore ? this.#slotKeys.slice(0, -1) : this.#slotKeys);
 		for (const [p, h] of this.#held) {
-			if (p >= capacity || this.#layout.assignment.has(p)) {
+			if (!usable.has(p) || this.#layout.assignment.has(p)) {
 				this.#held.delete(p);
 				continue;
 			}
@@ -350,6 +363,7 @@ export class DeckController {
 			drawIn: this.#drawIn,
 			bounce: this.#bounce,
 			prompts: promptList(this.#settings),
+			slotKeys: this.#slotKeys,
 		};
 	}
 
@@ -449,7 +463,8 @@ export class DeckController {
 	}
 
 	#pressSlot(p: number): Effect[] {
-		if (p < 0 || p >= SLOT_KEYS) return [];
+		const index = this.#slotKeys.indexOf(p);
+		if (index < 0) return [];
 		switch (this.#status.kind) {
 			case "offline":
 			case "update":
@@ -460,15 +475,15 @@ export class DeckController {
 		if (this.#inactive() || !this.#shell.hasSnapshot) return [];
 
 		if (this.#mode === "projects") {
-			const pk = projectKeys(this.#shown)[p];
+			const pk = projectKeys(this.#shown)[index];
 			if (!pk) return [];
 			this.#setFilter(pk.projectId);
 			return [];
 		}
-		if (this.#mode === "prompts") return this.#pressPrompt(p);
+		if (this.#mode === "prompts") return this.#pressPrompt(p, index);
 
 		if (this.#layout.assignment.size === 0 && this.#held.size === 0) return p === 0 ? [{ type: "openApp" }] : [];
-		if (this.#layout.showMore && p === SLOT_KEYS - 1) {
+		if (this.#layout.showMore && index === this.#slotKeys.length - 1) {
 			this.#page = (this.#page + 1) % this.#layout.pageCount;
 			this.#held.clear();
 			this.#recompute();
@@ -483,12 +498,13 @@ export class DeckController {
 		return [{ type: "open", threadId: thread.openId }];
 	}
 
-	#pressPrompt(p: number): Effect[] {
-		if (p === TARGET_POSITION) {
+	/** The last thread key is TARGET; prompts fill the keys before it, in order. */
+	#pressPrompt(p: number, index: number): Effect[] {
+		if (index === this.#slotKeys.length - 1) {
 			this.#setMode("home");
 			return [];
 		}
-		const text = promptList(this.#settings)[p];
+		const text = promptList(this.#settings)[index];
 		// A prompt key (even one showing a flash) does nothing while a stop or prompt is out.
 		if (text === undefined || this.#inflight.size > 0) return [];
 		const key = `slot:${p}`;

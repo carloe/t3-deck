@@ -124,3 +124,36 @@ describe("assignSlots", () => {
 		expect(l.showMore).toBe(false);
 	});
 });
+
+describe("assignSlots over the keys that exist", () => {
+	const TOP_ROW = [0, 1, 2, 3, 4];
+
+	it("a thread remembered on a missing key moves onto a key that exists", () => {
+		const prev: SlotAssignment = new Map([[0, { threadId: "a" }], [7, { threadId: "b" }]]);
+		const l = assignSlots(prev, [mk("a", 4), mk("b", 4)], 0, new Map(), TOP_ROW);
+		expect(ids(l.assignment)).toEqual(["0:a", "1:b"]);
+	});
+
+	it("more threads than keys: MORE takes the last key and pages hold one fewer", () => {
+		const l = assignSlots(empty, list(7), 0, new Map(), TOP_ROW);
+		expect([l.showMore, l.pageCount]).toEqual([true, 2]);
+		expect(ids(l.assignment)).toEqual(["0:t0", "1:t1", "2:t2", "3:t3"]);
+		const p2 = assignSlots(empty, list(7), 1, new Map(), TOP_ROW);
+		expect(ids(p2.assignment)).toEqual(["0:t4", "1:t5", "2:t6"]);
+	});
+
+	it("a single key shows the most urgent thread, no MORE", () => {
+		const l = assignSlots(empty, list(3), 0, new Map(), [4]);
+		expect([l.showMore, l.pageCount, ids(l.assignment)]).toEqual([false, 1, ["4:t0"]]);
+	});
+
+	it("no keys: nothing placed, one page", () => {
+		const l = assignSlots(empty, list(3), 0, new Map(), []);
+		expect([l.showMore, l.pageCount, ids(l.assignment)]).toEqual([false, 1, []]);
+	});
+
+	it("keys that aren't contiguous are filled in their order", () => {
+		const l = assignSlots(empty, list(3), 0, new Map(), [2, 5, 9]);
+		expect(ids(l.assignment)).toEqual(["2:t0", "5:t1", "9:t2"]);
+	});
+});

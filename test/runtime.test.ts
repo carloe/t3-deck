@@ -210,7 +210,8 @@ describe("Runtime effects", () => {
 		const m = make(stored);
 		m.rt.start();
 		await settle();
-		m.rt.register("a", slot(0), apply());
+		// A full top two rows of thread keys, as in the bundled profile.
+		for (let p = 0; p < 10; p++) m.rt.register(p === 0 ? "a" : `slot${p}`, slot(p), apply());
 		m.backend.status.emit({ kind: "live" });
 		m.backend.shell.emit(shellOf(rows));
 		return m;
@@ -470,6 +471,7 @@ describe("Runtime effects", () => {
 		rt.start();
 		await settle();
 		rt.register("a", slot(0), apply());
+		rt.register("b", slot(1), apply());
 		backend.shell.emit(shellOf([doneRow("t1"), workingRow("t2")]));
 		await vi.advanceTimersByTimeAsync(1900);
 		expect(streamDeck.settings.setGlobalSettings).not.toHaveBeenCalled();

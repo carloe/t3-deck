@@ -1196,3 +1196,62 @@ describe("selection follows T3", () => {
 		expect(target(c)).toBe("pick one");
 	});
 });
+
+// ---- thread keys that exist -----------------------------------------------------------------
+
+describe("thread keys that exist", () => {
+	const TOP_ROW = [0, 1, 2, 3, 4];
+	function makeOn(keys: number[], rows: T3Thread[], s: Partial<GlobalSettings> = {}): DeckController {
+		const c = new DeckController({ now: () => now, refuseWorking: false });
+		c.setSlotKeys(keys);
+		c.setSettings(settings(s));
+		c.setStatus(LIVE_STATUS);
+		c.setShell(shell(rows));
+		return c;
+	}
+
+	it("a thread saved on a missing key comes back on a key that exists", () => {
+		const c = makeOn(TOP_ROW, [row("a", "WORKING"), row("b", "WORKING")], { slots: { "0": "a", "7": "b" } });
+		expect(slotTitles(c, 5)).toEqual(["a", "b", undefined, undefined, undefined]);
+	});
+
+	it("keys that appear later pull a thread off a missing key", () => {
+		const c = make([row("a", "WORKING"), row("b", "WORKING")], { settings: { slots: { "0": "a", "7": "b" } } });
+		expect(c.face(slot(7)).lines?.bottom).toBe("b");
+		c.setSlotKeys(TOP_ROW);
+		expect(slotTitles(c, 5)).toEqual(["a", "b", undefined, undefined, undefined]);
+	});
+
+	it("more threads than keys: MORE sits on the last key that exists and pages", () => {
+		const rows = Array.from({ length: 7 }, (_, i) => row(`t${i}`, "WORKING", { min: i + 1 }));
+		const c = makeOn(TOP_ROW, rows);
+		expect(word(c.face(slot(4)))).toBe("MORE");
+		expect(footer(c.face(slot(4)))).toBe("page 1/2");
+		expect(c.face(slot(9))).toEqual(BLANK);
+		c.press(slot(4));
+		expect(footer(c.face(slot(4)))).toBe("page 2/2");
+	});
+
+	it("prompts: TARGET on the last key that exists, prompts on the others", () => {
+		const c = makeOn(TOP_ROW, [row("i", "IDLE")], { prompts: "one\ntwo\nthree\nfour\nfive\nsix" });
+		c.press(slot(0));
+		c.press(PROMPTS);
+		expect(Array.from({ length: 4 }, (_, i) => c.face(slot(i)).lines?.top)).toEqual(["one", "two", "three", "four"]);
+		expect(word(c.face(slot(4)))).toBe("TARGET");
+		expect(c.press(slot(3))).toEqual([{ type: "prompt", threadId: "i", text: "four", mode: "start" }]);
+	});
+
+	it("projects page lays projects over the keys that exist", () => {
+		const c = makeOn([5, 6, 7], [row("a", "WORKING", { project: "p1" }), row("b", "WORKING", { project: "p2", min: 2 })]);
+		c.press(PROJECTS_KEY);
+		expect([c.face(slot(5)).lines?.top, c.face(slot(6)).lines?.top]).toEqual(["alpha", "beta"]);
+		c.press(slot(6));
+		expect(word(c.face(PROJECTS_KEY))).toBe("ALL");
+	});
+
+	it("an empty set of keys (the profile page left) keeps the layout", () => {
+		const c = makeOn(TOP_ROW, [row("a", "WORKING"), row("b", "WORKING")]);
+		c.setSlotKeys([]);
+		expect(slotTitles(c, 2)).toEqual(["a", "b"]);
+	});
+});
