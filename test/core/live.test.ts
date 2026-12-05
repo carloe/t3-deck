@@ -8,7 +8,7 @@ describe("live", () => {
 		expect(liveCounts(all)).toEqual({ waiting: 3, done: 1, working: 1 });
 	});
 	it("hidden needs-you thread counts for next and live", () => {
-		const h = mk("h", "APPROVE", 1, { listed: false, shown: false, counted: true });
+		const h = mk("h", "APPROVE", 1, { listed: false, fresh: false, shown: false, counted: true });
 		const u = mk("u", "WORKING", 1, { counted: false });
 		expect(liveCounts([h, u])).toEqual({ waiting: 1, done: 0, working: 0 });
 	});

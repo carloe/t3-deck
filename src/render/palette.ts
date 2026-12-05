@@ -29,6 +29,10 @@ export const C = {
 	workingName: "#9AA2B1",
 	// IDLE
 	idleFg: "#8B93A3",
+	// IDLE, recently finished (your turn)
+	freshIdleBg: "#C3CAD6",
+	freshIdleInk: "#0B0D11",
+	freshIdleBorder: "#8B93A3",
 	// UPDATE / STALE / SIGN IN
 	warnBg: "#2E2610",
 	warnFg: "#E8C46A",

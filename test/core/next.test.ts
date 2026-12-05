@@ -14,7 +14,7 @@ describe("nextQueue", () => {
 		expect(nextQueue(all, "all").map((t) => t.id)).toEqual(["a", "f", "d"]);
 	});
 	it("hidden needs-you thread counts for next and live", () => {
-		const hidden = mk("h", "APPROVE", 3, { listed: false, shown: false, counted: true });
+		const hidden = mk("h", "APPROVE", 3, { listed: false, fresh: false, shown: false, counted: true });
 		expect(nextQueue([hidden], "approvals").map((t) => t.id)).toEqual(["h"]);
 	});
 	it("skips uncounted threads", () => {

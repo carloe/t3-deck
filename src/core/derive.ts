@@ -89,6 +89,11 @@ export function deriveThread(t: T3Thread, projectTitle: string, now: number, g: 
 		updatedAt: t.updatedAt,
 		activeRunId: t.activeRunId,
 		listed,
+		fresh:
+			state === "IDLE" &&
+			g.freshIdleMinutes > 0 &&
+			t.latestRunCompletedAt != null &&
+			now - ms(t.latestRunCompletedAt) < g.freshIdleMinutes * 60_000,
 		shown: listed && !hidden,
 		counted: live && (listed || bucket === 1),
 	};

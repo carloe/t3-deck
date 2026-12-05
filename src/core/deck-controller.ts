@@ -10,6 +10,7 @@ import { orderThreads } from "./order.js";
 import { projectKeys } from "./projects.js";
 import { emptyShell, type ShellState } from "./shell-store.js";
 import { assignSlots, type SlotLayout } from "./slots.js";
+import type { GoneWord } from "../render/faces.js";
 import type { DeckState, DerivedThread } from "./types.js";
 
 export type KeyTarget =
@@ -29,6 +30,8 @@ export type Effect =
 	| { type: "alert" };
 
 export const FLASH_MS = 1500;
+/** How long a key says why its thread left (SETTLED, SNOOZED, …) before it goes blank. */
+export const GONE_MS = 3000;
 export const ARM_MS = 3000;
 export const ONE_SHOT_MS = 450;
 const SLOT_KEYS = 10;
@@ -72,6 +75,10 @@ export class DeckController {
 	#cursor: NextCursor = { lastId: null, lastIndex: 0, at: 0 };
 	#armed: (ArmedStop & { project: string; step: 1 | 0.67 | 0.33 }) | null = null;
 	#flashes = new Map<string, Flash>();
+	/** Names of the threads on the keys, for a thread that vanishes from the shell entirely. */
+	#goneTitles = new Map<string, { project: string; title: string }>();
+	/** Saved home keys from the settings, used once to seed the layout from the first snapshot. */
+	#restore: Map<number, { threadId: string }> | null | undefined = undefined;
 	#inflight = new Map<string, string>();
 	#drawIn = new Map<string, number>();
 	#bounce = new Map<Scope, number>();
@@ -104,6 +111,12 @@ export class DeckController {
 
 	setSettings(g: GlobalSettings): void {
 		this.#settings = g;
+		if (this.#restore === undefined) {
+			const saved = Object.entries(g.slots ?? {})
+				.map(([k, id]) => [Number(k), { threadId: id }] as const)
+				.filter(([k]) => Number.isInteger(k) && k >= 0 && k < SLOT_KEYS);
+			this.#restore = new Map(saved);
+		}
 		this.#recompute();
 		this.#emit();
 	}
@@ -116,6 +129,12 @@ export class DeckController {
 	}
 
 	// ---- outputs -------------------------------------------------------------------------------
+
+	/** The home page's keys (key → thread id) to save, or null while filtered, paged or before data. */
+	homeSlots(): Record<string, string> | null {
+		if (!this.#shell.hasSnapshot || this.#filter !== null || this.#page !== 0) return null;
+		return Object.fromEntries([...this.#layout.assignment].map(([k, v]) => [String(k), v.threadId]));
+	}
 
 	face(t: KeyTarget): KeyFace {
 		return viewFace(this.#view(), t);
@@ -191,7 +210,13 @@ export class DeckController {
 		if (this.#selected !== null && !this.#byId.has(this.#selected)) this.#selected = null;
 
 		this.#shown = orderThreads(this.#all.filter((t) => t.shown));
-		let prevAssignment = this.#layout.assignment;
+		const before = this.#layout.assignment;
+		let prevAssignment = before;
+		if (this.#shell.hasSnapshot && this.#restore) {
+			// First data after a restart: start from the saved keys. Saved threads that are gone just leave holes.
+			if (this.#filter === null && this.#page === 0) prevAssignment = this.#restore;
+			this.#restore = null;
+		}
 		if (this.#filter !== null && !this.#shown.some((t) => t.projectId === this.#filter)) {
 			// The filtered project has nothing left to show: drop the filter rather than strand an empty board.
 			this.#filter = null;
@@ -201,6 +226,7 @@ export class DeckController {
 		const home = this.#filter === null ? this.#shown : this.#shown.filter((t) => t.projectId === this.#filter);
 		this.#layout = assignSlots(prevAssignment, home, this.#page);
 		this.#page = this.#layout.page;
+		if (this.#mode === "home") this.#flashGone(before, now);
 
 		const visible = new Set(this.#mode === "home" ? [...this.#layout.assignment.values()].map((e) => e.threadId) : []);
 		for (const t of this.#all) {
@@ -214,6 +240,39 @@ export class DeckController {
 			if (this.#queueFull.get(scope) === true && !full) this.#bounce.set(scope, now + ONE_SHOT_MS);
 			this.#queueFull.set(scope, full);
 		}
+	}
+
+	/**
+	 * A key whose thread left the board (settled, snoozed, archived, …) says why for a moment, so
+	 * the blank that follows doesn't look like a fault. Threads merely hidden by a setting or paged
+	 * out don't count, and a key some other thread now holds shows that thread instead.
+	 */
+	#flashGone(before: ReadonlyMap<number, { threadId: string }>, now: number): void {
+		const shownIds = new Set(this.#shown.map((t) => t.id));
+		for (const [p, { threadId }] of before) {
+			if (shownIds.has(threadId) || this.#layout.assignment.has(p)) continue;
+			const t = this.#byId.get(threadId);
+			if (t?.listed) continue;
+			const was = this.#goneTitles.get(threadId);
+			const word = goneWord(this.#shell.threads.get(threadId), now);
+			this.#flashes.set(`slot:${p}`, {
+				kind: word,
+				footer: "",
+				until: now + GONE_MS,
+				home: false,
+				gone: { project: t?.projectTitle ?? was?.project ?? "", title: t?.title ?? was?.title ?? "" },
+			});
+		}
+		for (const p of this.#layout.assignment.keys()) {
+			const f = this.#flashes.get(`slot:${p}`);
+			if (f?.gone) this.#flashes.delete(`slot:${p}`);
+		}
+		this.#goneTitles = new Map(
+			[...this.#layout.assignment.values()].flatMap(({ threadId }) => {
+				const t = this.#byId.get(threadId);
+				return t ? [[threadId, { project: t.projectTitle, title: t.title }] as const] : [];
+			}),
+		);
 	}
 
 	#view(): DeckView {
@@ -389,6 +448,14 @@ export class DeckController {
 		this.#armed = { threadId: sel.id, state: sel.state, activeRunId: sel.activeRunId, armedAt: now, project: sel.projectTitle, step: 1 };
 		return [];
 	}
+}
+
+function goneWord(t: { archivedAt: string | null; deletedAt: string | null; settledAt: string | null; snoozedUntil: string | null } | undefined, now: number): GoneWord {
+	if (!t) return "REMOVED";
+	if (t.deletedAt != null) return "DELETED";
+	if (t.archivedAt != null) return "ARCHIVED";
+	if (t.snoozedUntil != null && Date.parse(t.snoozedUntil) > now) return "SNOOZED";
+	return "SETTLED";
 }
 
 /** ARMED bar: 1 for 0–1 s, 0.67 for 1–2 s, 0.33 from 2 s until disarm at 3 s. */

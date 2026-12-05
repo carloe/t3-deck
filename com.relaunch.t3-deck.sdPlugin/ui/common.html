@@ -44,6 +44,19 @@
 			<sdpi-checkbox setting="showWorking" global default="true" label="Working threads"></sdpi-checkbox>
 			<sdpi-checkbox setting="showIdle" global label="Idle threads"></sdpi-checkbox>
 		</sdpi-item>
+		<sdpi-item label="Finished idle">
+			<div class="col">
+				<sdpi-select setting="freshIdleMinutes" global default="30">
+					<option value="0">Don't highlight</option>
+					<option value="15">Highlight for 15 minutes</option>
+					<option value="30">Highlight for 30 minutes</option>
+					<option value="60">Highlight for 1 hour</option>
+					<option value="120">Highlight for 2 hours</option>
+					<option value="240">Highlight for 4 hours</option>
+				</sdpi-select>
+				<span class="help">An idle thread whose run just finished is waiting on you; its key stays bright this long.</span>
+			</div>
+		</sdpi-item>
 		<sdpi-item label="Motion">
 			<sdpi-checkbox setting="blink" global default="true" label="Blink approvals and questions"></sdpi-checkbox>
 			<sdpi-checkbox setting="animateWorking" global default="true" label="Animate working threads"></sdpi-checkbox>
@@ -80,7 +93,7 @@
 					<li>Working threads, the one that started most recently first.</li>
 					<li>Idle threads, and failed threads you have already opened, the most recently updated first.</li>
 				</ol>
-				<p>Pinned threads go first within their group. A thread keeps its key until its group changes, so keys do not move under your finger. A hidden thread that needs you still counts for the Next key.</p>
+				<p>Pinned threads go first within their group. A thread keeps its key for as long as it is on the page, so keys do not move under your finger. When a thread is settled, snoozed or archived, its key says so for a moment, then stays empty until a new thread needs it. Keys come back where they were after a restart. A hidden thread that needs you still counts for the Next key.</p>
 			</div>
 		</details>
 		<script src="shared.js"></script>

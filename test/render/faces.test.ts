@@ -9,7 +9,7 @@ const now = Date.parse("2026-12-03T12:00:00Z");
 const thread = (o: Partial<DerivedThread> = {}): DerivedThread => ({
 	id: "t1", openId: "t1", projectId: "p1", projectTitle: "atlas", title: "Window ordering", state: "APPROVE", bucket: 1,
 	since: "2026-12-03T11:54:00Z", blinks: true, seen: false, usageLimitResetAt: null, badge: "C", pinned: false,
-	updatedAt: "2026-12-03T11:54:00Z", activeRunId: null, listed: true, shown: true, counted: true, ...o,
+	updatedAt: "2026-12-03T11:54:00Z", activeRunId: null, listed: true, fresh: false, shown: true, counted: true, ...o,
 });
 const opts = { selected: false, now, blink: true, animate: true, drawIn: false };
 
@@ -38,6 +38,13 @@ describe("threadFace", () => {
 		expect(f.band).toMatchObject({ bg: null, fg: "#8B93A3", rule: true });
 		expect(f.border).toBe("#3A4150");
 		expect(f.lines?.topColor).toBe("#9AA2B1");
+	});
+	it("fresh IDLE has a filled light band, brighter border and full-strength lines", () => {
+		const f = threadFace(thread({ state: "IDLE", blinks: false, fresh: true }), opts);
+		expect(f.band).toMatchObject({ word: "IDLE", symbol: "moon", bg: "#C3CAD6", fg: "#0B0D11", rule: false });
+		expect(f.border).toBe("#8B93A3");
+		expect(f.lines).toMatchObject({ topColor: "#F2F4F8", bottomColor: "#B8C0CE" });
+		expect(threadFace(thread({ state: "IDLE", blinks: false, fresh: true }), { ...opts, selected: true }).border).toBe("#E6E9EF");
 	});
 	it("FAILED unseen vs seen", () => {
 		const a = threadFace(thread({ state: "FAILED", blinks: false }), opts);

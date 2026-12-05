@@ -186,6 +186,101 @@ describe("home", () => {
 		expect(slotTitles(c, 2)).toEqual(["b", "a"]);
 	});
 
+	it("a thread keeps its key when its state changes, even next to a hole", () => {
+		const c = make([row("nzb", "WORKING", { min: 13 }), row("old", "WORKING", { min: 9 }), row("sw", "WORKING", { min: 5 })]);
+		expect(slotTitles(c, 3)).toEqual(["sw", "old", "nzb"]);
+		// "old" is settled: its key goes blank and stays a hole.
+		c.setShell(shell([row("nzb", "WORKING", { min: 13 }), row("old", "WORKING", { min: 9, extra: { settledAt: ago(0), settledOverride: "settled" } }), row("sw", "WORKING", { min: 5 })]));
+		advance(c, 5000);
+		expect(slotTitles(c, 3)).toEqual(["sw", undefined, "nzb"]);
+		// "nzb" finishes: it turns DONE where it is, instead of jumping into the hole.
+		c.setShell(shell([row("nzb", "DONE", { min: 0 }), row("sw", "WORKING", { min: 5 })]));
+		expect(slotTitles(c, 3)).toEqual(["sw", undefined, "nzb"]);
+		expect(word(c.face(slot(2)))).toBe("DONE");
+		// A new thread fills the hole.
+		c.setShell(shell([row("nzb", "DONE", { min: 0 }), row("sw", "WORKING", { min: 5 }), row("new", "IDLE")]));
+		expect(slotTitles(c, 3)).toEqual(["sw", "new", "nzb"]);
+	});
+
+	it("a settled thread's key says SETTLED for 3 s, then goes blank", () => {
+		const c = make([row("a", "IDLE"), row("b", "IDLE", { min: 2 })]);
+		expect(slotTitles(c, 2)).toEqual(["a", "b"]);
+		c.setShell(shell([row("a", "IDLE", { extra: { settledAt: ago(0), settledOverride: "settled" } }), row("b", "IDLE", { min: 2 })]));
+		expect(word(c.face(slot(0)))).toBe("SETTLED");
+		expect(c.face(slot(0)).lines?.bottom).toBe("a");
+		expect(c.press(slot(0))).toEqual([]);
+		advance(c, 2900);
+		expect(word(c.face(slot(0)))).toBe("SETTLED");
+		advance(c, 200);
+		expect(c.face(slot(0))).toEqual(BLANK);
+		expect(slotTitles(c, 2)).toEqual([undefined, "b"]);
+	});
+
+	it("snoozed, archived and removed threads say why their key emptied", () => {
+		const c = make([row("s", "IDLE"), row("a", "IDLE", { min: 2 }), row("r", "IDLE", { min: 3 })]);
+		c.setShell(shell([row("s", "IDLE", { extra: { snoozedUntil: new Date(T0 + 3_600_000).toISOString() } }), row("a", "IDLE", { min: 2, extra: { archivedAt: ago(0) } })]));
+		expect(slotWords(c, 3)).toEqual(["SNOOZED", "ARCHIVED", "REMOVED"]);
+	});
+
+	it("no gone flash when a thread is only hidden by a setting, paged out, or its key is refilled at once", () => {
+		const c = make([row("w", "WORKING"), row("i", "IDLE", { min: 2 })]);
+		c.setSettings(settings({ showWorking: false }));
+		expect(c.face(slot(0))).toEqual(BLANK);
+		// Refilled in the same update: the newcomer shows, not the flash.
+		const d = make([row("a", "IDLE")]);
+		d.setShell(shell([row("a", "IDLE", { extra: { settledAt: ago(0), settledOverride: "settled" } }), row("n", "IDLE")]));
+		expect(slotTitles(d, 1)).toEqual(["n"]);
+		expect(word(d.face(slot(0)))).toBe("IDLE");
+	});
+
+	it("a gone flash gives way when a new thread takes the key", () => {
+		const c = make([row("a", "IDLE")]);
+		c.setShell(shell([]));
+		expect(word(c.face(slot(0)))).toBe("REMOVED");
+		c.setShell(shell([row("n", "IDLE")]));
+		expect(slotTitles(c, 1)).toEqual(["n"]);
+	});
+
+	it("restores the saved home keys after a restart; newcomers fill the holes", () => {
+		const c = make([row("sw", "WORKING"), row("nzb", "WORKING", { min: 9 }), row("new", "IDLE")], { settings: { slots: { "0": "nzb", "2": "sw" } } });
+		expect(slotTitles(c, 3)).toEqual(["nzb", "new", "sw"]);
+	});
+
+	it("saved keys whose thread is gone come back blank, without a gone face", () => {
+		const c = make([row("sw", "WORKING")], { settings: { slots: { "0": "gone", "2": "sw" } } });
+		expect(c.face(slot(0))).toEqual(BLANK);
+		expect(slotTitles(c, 3)).toEqual([undefined, undefined, "sw"]);
+	});
+
+	it("saved keys only seed the first snapshot; later settings don't move keys", () => {
+		const c = make([row("a", "IDLE"), row("b", "IDLE", { min: 2 })]);
+		c.setSettings(settings({ slots: { "0": "b", "1": "a" } }));
+		expect(slotTitles(c, 2)).toEqual(["a", "b"]);
+	});
+
+	it("homeSlots reports the home page's keys, and null while filtered, paged or before data", () => {
+		const c = new DeckController({ now: () => now, refuseWorking: false });
+		c.setSettings(settings());
+		c.setStatus(LIVE_STATUS);
+		expect(c.homeSlots()).toBeNull();
+		c.setShell(shell([row("a", "IDLE"), row("b", "IDLE", { min: 2, project: "p2" })]));
+		expect(c.homeSlots()).toEqual({ "0": "a", "1": "b" });
+		c.press(PROJECTS_KEY);
+		expect(c.homeSlots()).toEqual({ "0": "a", "1": "b" });
+		c.press(slot(0));
+		expect(c.homeSlots()).toBeNull();
+	});
+
+	it("a just-finished IDLE thread stands out, then fades after the configured minutes", () => {
+		const r = row("i", "IDLE", { extra: { latestRunCompletedAt: ago(1), lastVisitedAt: ago(0) } });
+		const c = make([r], { settings: { freshIdleMinutes: 15 } });
+		expect(c.face(slot(0)).band?.bg).toBe("#C3CAD6");
+		advance(c, 13 * 60_000);
+		expect(c.face(slot(0)).band?.bg).toBe("#C3CAD6");
+		advance(c, 2 * 60_000);
+		expect(c.face(slot(0)).band?.bg).toBeNull();
+	});
+
 	it("a blank slot press does nothing", () => {
 		const c = make([row("a", "IDLE")]);
 		expect(c.press(slot(4))).toEqual([]);

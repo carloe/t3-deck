@@ -4,7 +4,7 @@ import { liveLines } from "../src/core/live.js";
 import type { ProjectKey } from "../src/core/projects.js";
 import type { DeckState, DerivedThread } from "../src/core/types.js";
 import type { KeyFace } from "../src/render/face.js";
-import { armedFace, controlFace, flashFace, liveFace, projectFace, promptFace, statusFace, targetFace, threadFace } from "../src/render/faces.js";
+import { armedFace, controlFace, flashFace, goneFace, liveFace, projectFace, promptFace, statusFace, targetFace, threadFace } from "../src/render/faces.js";
 import { loadFonts } from "../src/render/font.js";
 import { type Frame, renderSvg } from "../src/render/svg.js";
 
@@ -18,7 +18,7 @@ function thread(project: string, title: string, state: DeckState, ageSec: number
 	return {
 		id: `${project}-${title}`, openId: `${project}-${title}`, projectId: project, projectTitle: project, title, state,
 		bucket: 3, since: iso, blinks: false, seen: false, usageLimitResetAt: null, badge: "", pinned: false, updatedAt: iso,
-		activeRunId: null, listed: true, shown: true, counted: true, ...o,
+		activeRunId: null, listed: true, fresh: false, shown: true, counted: true, ...o,
 	};
 }
 
@@ -38,6 +38,10 @@ add("approve", threadFace(atlas, o));
 add("ask", threadFace(compiler, o));
 add("failed", threadFace(dashboard, o));
 add("failed-seen", threadFace({ ...dashboard, seen: true }, o));
+add("idle-fresh", threadFace({ ...relay, fresh: true }, o));
+add("gone-settled", goneFace("SETTLED", "t3-deck", "Slot stickiness"));
+add("gone-archived", goneFace("ARCHIVED", "relay", "Rate limits"));
+add("gone-snoozed", goneFace("SNOOZED", "atlas", "Window ordering"));
 add("done", threadFace(atlasWeb, o));
 add("working", threadFace(orch, o));
 add("idle", threadFace(relay, o));

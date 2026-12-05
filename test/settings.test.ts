@@ -3,7 +3,14 @@ import { expandHome, parseGlobal, parseNext, promptList } from "../src/settings.
 
 describe("settings", () => {
 	it("parseGlobal({}) returns defaults", () => {
-		expect(parseGlobal({})).toEqual({ showWorking: true, showIdle: false, blink: true, animateWorking: true, prompts: "", t3Path: "~/.local/bin/t3", t3Home: "~/.t3" });
+		expect(parseGlobal({})).toEqual({ showWorking: true, showIdle: false, blink: true, animateWorking: true, prompts: "", t3Path: "~/.local/bin/t3", t3Home: "~/.t3", freshIdleMinutes: 30 });
+	});
+	it("freshIdleMinutes takes the inspector's string, falls back to 30 on garbage, 0 is off", () => {
+		expect(parseGlobal({ freshIdleMinutes: "120" }).freshIdleMinutes).toBe(120);
+		expect(parseGlobal({ freshIdleMinutes: 15 }).freshIdleMinutes).toBe(15);
+		expect(parseGlobal({ freshIdleMinutes: "0" }).freshIdleMinutes).toBe(0);
+		expect(parseGlobal({ freshIdleMinutes: "soon" }).freshIdleMinutes).toBe(30);
+		expect(parseGlobal({ freshIdleMinutes: -5 }).freshIdleMinutes).toBe(30);
 	});
 	it("garbage falls back to defaults per field", () => {
 		const g = parseGlobal({ showWorking: "yes", blink: false, prompts: 5, t3Path: null, issuedToken: 3 });

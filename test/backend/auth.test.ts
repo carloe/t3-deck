@@ -10,7 +10,7 @@ const STDOUT = `${SECRET}\n`;
 
 const base: GlobalSettings = {
 	showWorking: true, showIdle: false, blink: true, animateWorking: true, prompts: "",
-	t3Path: "/bin/t3", t3Home: "~/.t3",
+	t3Path: "/bin/t3", t3Home: "~/.t3", freshIdleMinutes: 30,
 };
 
 const logs: string[] = [];

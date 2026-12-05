@@ -34,6 +34,22 @@ function row(o: Partial<T3Thread> = {}): T3Thread {
 const d = (o: Partial<T3Thread> = {}, gs = g) => deriveThread(row(o), "Proj", NOW, gs);
 const req = (kind: string, blocking?: boolean) => ({ id: "r", kind, createdAt: T(-5), ...(blocking === undefined ? {} : { blocking }) });
 
+describe("fresh idle", () => {
+	it("an IDLE thread whose run finished within freshIdleMinutes is fresh", () => {
+		const seen = { latestRunCompletedAt: T(-10), lastVisitedAt: T(-5) };
+		expect(d(seen).state).toBe("IDLE");
+		expect(d(seen).fresh).toBe(true);
+		expect(d({ latestRunCompletedAt: T(-31), lastVisitedAt: T(-5) }).fresh).toBe(false);
+		expect(d(seen, parseGlobal({ freshIdleMinutes: 5 })).fresh).toBe(false);
+	});
+	it("never fresh when off, when the thread never ran, or when not IDLE", () => {
+		expect(d({ latestRunCompletedAt: T(-1), lastVisitedAt: T(0) }, parseGlobal({ freshIdleMinutes: 0 })).fresh).toBe(false);
+		expect(d({}).fresh).toBe(false);
+		expect(d({ latestRunCompletedAt: T(-1) }).state).toBe("DONE");
+		expect(d({ latestRunCompletedAt: T(-1) }).fresh).toBe(false);
+	});
+});
+
 describe("deriveThread", () => {
 	it("pending command, blocking absent: APPROVE, bucket 1, blinks", () => {
 		const r = d({ pendingRuntimeRequest: req("command") });

@@ -25,7 +25,7 @@ function mk(id: string, state: DeckState, w: number, extra: Partial<DerivedThrea
 		pinned: false,
 		updatedAt: bucket === 5 ? ago(w) : ago(0),
 		activeRunId: null,
-		listed: true,
+		listed: true, fresh: false,
 		shown: true,
 		counted: true,
 		...extra,

@@ -33,7 +33,7 @@ function world(over: Partial<World> = {}): World {
 		protocol: 2,
 		ticketStatus: [],
 		sessionStatus: 200,
-		settings: { pastedToken: TOKEN, showWorking: true, showIdle: false, blink: true, animateWorking: true, prompts: "", t3Path: "/bin/t3", t3Home: "/h" },
+		settings: { pastedToken: TOKEN, showWorking: true, showIdle: false, blink: true, animateWorking: true, prompts: "", t3Path: "/bin/t3", t3Home: "/h", freshIdleMinutes: 30 },
 		execCalls: [],
 		execImpl: async () => ({ stdout: "" }),
 		uuid: 0,

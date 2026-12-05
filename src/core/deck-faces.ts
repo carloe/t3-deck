@@ -5,6 +5,8 @@ import {
 	armedFace,
 	controlFace,
 	flashFace,
+	goneFace,
+	type GoneWord,
 	liveFace,
 	projectFace,
 	promptFace,
@@ -24,8 +26,10 @@ import type { DerivedThread } from "./types.js";
 export type Scope = "approvals" | "all";
 
 export interface Flash {
-	kind: "SENT" | "QUEUED" | "REFUSED";
+	kind: "SENT" | "QUEUED" | "REFUSED" | GoneWord;
 	footer: string;
+	/** Gone flashes: the thread that left the key, so the blank that follows makes sense. */
+	gone?: { project: string; title: string };
 	until: number;
 	/** Return home when it expires (a successful prompt). */
 	home: boolean;
@@ -83,7 +87,15 @@ const active = (until: number | undefined, now: number): boolean => until !== un
 
 function flashOf(v: DeckView, t: KeyTarget): KeyFace | null {
 	const f = v.flashes.get(keyOf(t));
-	return f && v.now < f.until ? flashFace(f.kind, f.footer) : null;
+	if (!f || v.now >= f.until) return null;
+	switch (f.kind) {
+		case "SENT":
+		case "QUEUED":
+		case "REFUSED":
+			return flashFace(f.kind, f.footer);
+		default:
+			return goneFace(f.kind, f.gone?.project ?? "", f.gone?.title ?? "");
+	}
 }
 
 export function viewFace(v: DeckView, t: KeyTarget): KeyFace {

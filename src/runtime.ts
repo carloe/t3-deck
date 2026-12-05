@@ -8,6 +8,8 @@ import { type GlobalSettings, parseGlobal } from "./settings.js";
 type JsonObject = Awaited<ReturnType<typeof streamDeck.settings.getGlobalSettings>>;
 
 const TICK_MS = 250;
+/** Home keys are saved this long after they last changed, so a burst of changes is one write. */
+export const SAVE_SLOTS_MS = 2000;
 /** Settings the backend reads when it connects: a change means connecting again. */
 const CONNECTION_FIELDS = ["t3Home", "t3Path", "pastedToken"] as const;
 
@@ -48,6 +50,7 @@ export class Runtime {
 	readonly #inspectors = new Set<string>();
 	/** When the last shell update or live status arrived; "No news since" counts from here. */
 	#lastNews = Date.now();
+	#saveSlots: ReturnType<typeof setTimeout> | null = null;
 
 	constructor(
 		private readonly backend: Backend,
@@ -59,7 +62,10 @@ export class Runtime {
 	start(): void {
 		if (this.#started) return;
 		this.#started = true;
-		this.controller.onChange(() => this.#repaintAll());
+		this.controller.onChange(() => {
+			this.#repaintAll();
+			this.#scheduleSlotSave();
+		});
 		this.backend.status.subscribe((s) => {
 			if (s.kind === "live") this.#lastNews = Date.now();
 			this.controller.setStatus(s);
@@ -210,6 +216,19 @@ export class Runtime {
 		this.#sendStatus();
 	}
 
+	/** Saves the home keys once they have been still for a moment, so they survive a restart. */
+	#scheduleSlotSave(): void {
+		if (this.#saveSlots !== null) return;
+		const now = this.controller.homeSlots();
+		if (now === null || sameSlots(now, this.#settings.slots)) return;
+		this.#saveSlots = setTimeout(() => {
+			this.#saveSlots = null;
+			const slots = this.controller.homeSlots();
+			if (slots === null || sameSlots(slots, this.#settings.slots)) return;
+			this.saveSettings({ slots }).catch(() => this.sd.logger.warn("could not save the key layout"));
+		}, SAVE_SLOTS_MS);
+	}
+
 	#statusText(): PiStatus {
 		const status: ConnectionStatus = this.backend.status.value;
 		const info: ServerInfo = this.backend.info.value;
@@ -265,4 +284,10 @@ export class Runtime {
 	#repaintAll(): void {
 		for (const [id, key] of this.#keys) this.#paint(id, key);
 	}
+}
+
+function sameSlots(a: Record<string, string>, b: Record<string, string> | undefined): boolean {
+	if (!b) return false;
+	const ka = Object.keys(a);
+	return ka.length === Object.keys(b).length && ka.every((k) => a[k] === b[k]);
 }

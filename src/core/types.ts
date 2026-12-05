@@ -20,6 +20,8 @@ export interface DerivedThread {
 	activeRunId: string | null;
 	/** Not archived/deleted/settled (unless override "active")/snoozed, and lineage T3 lists. */
 	listed: boolean;
+	/** IDLE and its last run finished within the fresh-idle window: your turn, recently. */
+	fresh: boolean;
 	/** listed && passes showWorking/showIdle. */
 	shown: boolean;
 	/** !archived && !deleted && (listed || bucket === 1). */

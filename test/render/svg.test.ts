@@ -11,7 +11,7 @@ const now = Date.parse("2026-12-03T12:00:00Z");
 const thread = (o: Partial<DerivedThread> = {}): DerivedThread => ({
 	id: "t1", openId: "t1", projectId: "p1", projectTitle: "atlas", title: "Window ordering", state: "APPROVE", bucket: 1,
 	since: "2026-12-03T11:54:00Z", blinks: true, seen: false, usageLimitResetAt: null, badge: "C", pinned: false,
-	updatedAt: "2026-12-03T11:54:00Z", activeRunId: null, listed: true, shown: true, counted: true, ...o,
+	updatedAt: "2026-12-03T11:54:00Z", activeRunId: null, listed: true, fresh: false, shown: true, counted: true, ...o,
 });
 const opts = { selected: true, now, blink: true, animate: true, drawIn: true };
 const working = threadFace(thread({ state: "WORKING", blinks: false }), opts);

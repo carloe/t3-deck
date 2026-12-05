@@ -13,6 +13,10 @@ export interface GlobalSettings {
 	prompts: string;
 	t3Path: string;
 	t3Home: string;
+	/** Minutes after a run finishes that its IDLE key stands out; 0 turns that off. */
+	freshIdleMinutes: number;
+	/** Home page key → thread id, saved by the plugin so keys survive a restart. */
+	slots?: Record<string, string>;
 }
 
 const opt = () => z.string().optional().catch(undefined);
@@ -29,6 +33,9 @@ export const GlobalSettings: z.ZodType<GlobalSettings> = z.object({
 	prompts: z.string().catch(""),
 	t3Path: z.string().catch("~/.local/bin/t3"),
 	t3Home: z.string().catch("~/.t3"),
+	// The property inspector's select stores strings.
+	freshIdleMinutes: z.coerce.number().int().min(0).catch(30),
+	slots: z.record(z.string(), z.string()).optional().catch(undefined),
 }) as unknown as z.ZodType<GlobalSettings>;
 
 export function parseGlobal(raw: unknown): GlobalSettings {

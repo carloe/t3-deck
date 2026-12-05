@@ -7,7 +7,7 @@ function mk(id: string, bucket: Bucket): DerivedThread {
 		id, openId: id, projectId: "p", projectTitle: "p", title: id,
 		state: "WORKING", bucket, since: "2026-12-03T12:00:00Z", blinks: false, seen: false,
 		usageLimitResetAt: null, badge: "C", pinned: false, updatedAt: "2026-12-03T12:00:00Z",
-		activeRunId: null, listed: true, shown: true, counted: true,
+		activeRunId: null, listed: true, fresh: false, shown: true, counted: true,
 	};
 }
 const list = (n: number, bucket: Bucket = 4, prefix = "t") =>
@@ -19,7 +19,6 @@ describe("assignSlots", () => {
 	it("fills slots in order from an empty assignment", () => {
 		const l = assignSlots(empty, list(3), 0);
 		expect(ids(l.assignment)).toEqual(["0:t0", "1:t1", "2:t2"]);
-		expect(l.assignment.get(0)?.bucket).toBe(4);
 	});
 
 	it("a thread keeps its slot when its bucket is unchanged although order changed", () => {
@@ -28,22 +27,18 @@ describe("assignSlots", () => {
 		expect(ids(second.assignment)).toEqual(["0:a", "1:b", "2:c"]);
 	});
 
-	it("a thread whose bucket changed is re-placed by order", () => {
+	it("a thread keeps its slot when its bucket changes", () => {
 		const first = assignSlots(empty, [mk("a", 4), mk("b", 4), mk("c", 4)], 0);
-		const second = assignSlots(first.assignment, [mk("b", 1), mk("a", 4), mk("c", 4)], 0);
-		// a and c keep 0 and 2; b changed bucket so takes the free slot 1
+		const second = assignSlots(first.assignment, [mk("c", 1), mk("a", 4), mk("b", 4)], 0);
 		expect(ids(second.assignment)).toEqual(["0:a", "1:b", "2:c"]);
-		const third = assignSlots(first.assignment, [mk("a", 1), mk("b", 4), mk("c", 4)], 0);
-		// a changed bucket: b keeps 1, c keeps 2, a goes to free slot 0
-		expect(ids(third.assignment)).toEqual(["0:a", "1:b", "2:c"]);
-		const fourth = assignSlots(first.assignment, [mk("c", 1), mk("a", 4), mk("b", 4)], 0);
-		expect(fourth.assignment.get(2)).toEqual({ threadId: "c", bucket: 1 });
-		const fifth = assignSlots(first.assignment, [mk("a", 4), mk("c", 1), mk("b", 4)], 0);
-		expect(ids(fifth.assignment)).toEqual(["0:a", "1:b", "2:c"]);
-		// bucket change moves the thread when its old slot is taken
-		const sixth = assignSlots(first.assignment, [mk("a", 1), mk("x", 1), mk("b", 4), mk("c", 4)], 0);
-		expect(ids(sixth.assignment)).toEqual(["0:a", "1:b", "2:c", "3:x"]);
-		expect(sixth.assignment.get(0)).toEqual({ threadId: "a", bucket: 1 });
+	});
+
+	it("a vacated slot stays empty until a newcomer fills the lowest hole", () => {
+		const first = assignSlots(empty, [mk("a", 4), mk("b", 4), mk("c", 4)], 0);
+		const second = assignSlots(first.assignment, [mk("c", 3), mk("a", 4)], 0);
+		expect(ids(second.assignment)).toEqual(["0:a", "2:c"]);
+		const third = assignSlots(second.assignment, [mk("x", 1), mk("c", 3), mk("a", 4)], 0);
+		expect(ids(third.assignment)).toEqual(["0:a", "1:x", "2:c"]);
 	});
 
 	it("a new needs-you thread evicts the lowest-priority sticky thread when the page is full", () => {

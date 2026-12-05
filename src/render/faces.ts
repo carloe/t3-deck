@@ -24,18 +24,19 @@ interface FaceOpts {
 }
 
 function stateParts(t: DerivedThread, o: FaceOpts): { band: Band; border: string; dim: boolean; anim: KeyFace["anim"] } {
-	const band: Band = { ...STATE_BAND[t.state] };
+	const fresh = t.state === "IDLE" && t.fresh;
+	const band: Band = fresh ? { ...STATE_BAND.IDLE, bg: C.freshIdleBg, fg: C.freshIdleInk, rule: false } : { ...STATE_BAND[t.state] };
 	const seenFailed = t.state === "FAILED" && t.seen;
 	let border: string = C.border;
 	if (t.state === "FAILED") border = seenFailed ? C.idleBorder : C.failedBorder;
-	else if (t.state === "IDLE") border = C.idleBorder;
+	else if (t.state === "IDLE") border = fresh ? C.freshIdleBorder : C.idleBorder;
 	if (seenFailed) band.opacity = 0.55;
 	if (o.selected) border = C.selected;
 	let anim: KeyFace["anim"] = null;
 	if (t.blinks && o.blink) anim = "blink";
 	else if (t.state === "WORKING" && o.animate) anim = "ripple";
 	else if (o.drawIn && t.state === "DONE") anim = "drawIn";
-	return { band, border, dim: t.state === "WORKING" || t.state === "IDLE" || seenFailed, anim };
+	return { band, border, dim: t.state === "WORKING" || (t.state === "IDLE" && !fresh) || seenFailed, anim };
 }
 
 function lineColors(dim: boolean): { topColor: string; bottomColor: string } {
@@ -196,6 +197,27 @@ export function flashFace(kind: "SENT" | "QUEUED" | "REFUSED", footer: string): 
 		band: { word: kind, symbol, bg: null, fg: C.doneBg, rule: true },
 		big: { symbol, color: C.doneBg },
 		footer: f,
+		anim: null,
+	};
+}
+
+export type GoneWord = "SETTLED" | "SNOOZED" | "ARCHIVED" | "DELETED" | "REMOVED";
+
+const GONE_SYMBOL: Record<GoneWord, SymbolName> = {
+	SETTLED: "check",
+	SNOOZED: "clock",
+	ARCHIVED: "cross",
+	DELETED: "cross",
+	REMOVED: "cross",
+};
+
+/** A key whose thread just left the board: says why, dimmed, before it goes blank. */
+export function goneFace(word: GoneWord, project: string, title: string): KeyFace {
+	return {
+		border: C.idleBorder,
+		band: { word, symbol: GONE_SYMBOL[word], ...BAND_PLAIN, opacity: 0.55 },
+		lines: { top: fit(project), bottom: fit(title), ...lineColors(true) },
+		footer: { text: "", color: C.footerText },
 		anim: null,
 	};
 }

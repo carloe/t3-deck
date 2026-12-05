@@ -28,7 +28,7 @@ Stream Deck MK.2: 5 × 3 keys, 72 × 72 px LCD each, no dials. Key art is author
 [NEXT][PROJECTS][STOP][PROMPTS][LIVE]
 ```
 
-- **Slots 1–9:** threads in attention order (below). A thread keeps its key while its state bucket is unchanged (no reshuffling under the finger). Slot index comes from the key's coordinates on `willAppear`. Key 10 shows overflow ("MORE", page 1/2) and pages.
+- **Slots 1–9:** threads in attention order (below). A thread keeps its key while it stays on the page, whatever its state does (no reshuffling under the finger); a key whose thread left says why for 3 s (SETTLED, SNOOZED, ARCHIVED, …), then stays blank until a new thread needs it. Slot index comes from the key's coordinates on `willAppear`. Key 10 shows overflow ("MORE", page 1/2) and pages.
 - **NEXT:** opens the thread that has waited longest (needs-you first, then unseen failed, then done); repeat presses cycle. With nobody waiting it shows **CLEAR** (green check, one small bounce when the queue empties).
 - **PROJECTS** (was SPACES): rows 1–2 become one key per T3 project that has a shown thread, ordered by its most urgent thread, showing the project title, its thread count and that thread's state. Tap filters the slots to that project and returns home. The key shows BACK on the project list and ALL (with the project name in the footer) while a filter is on; pressing ALL clears it. A project is not a place in T3 Code, so the tap filters rather than opens.
 - **STOP (v1.5, was ESC):** first press arms (the whole key turns orange, no blink, "to <thread>", a bottom bar drains over 3 s), second press within 3 s stops the selected thread's run. Abort with a REFUSED key if the thread's state changed since arming.
@@ -69,6 +69,7 @@ Pinned threads (`pinnedAt`) go first within their bucket. Hidden threads still c
 | DONE | `#5AB8FF` / `#04131F` | check | `latestRunCompletedAt` > `lastVisitedAt` (or never visited), no active run. Check draws in once on finish (2–3 frames) |
 | WORKING | `#2F3541` / `#C3CAD6` | three dots, rippling | `activeRunId` set, or `status` ∈ `preparing`, `queued`, `starting`, `running`, `waiting`. Name dimmed `#9AA2B1`. The band's dots ripple (see Rendering) so a working key never reads as idle |
 | IDLE | none, 2 px rule under band / `#8B93A3` | moon | everything else. Dimmed |
+| IDLE, fresh | `#C3CAD6` / ink `#0B0D11`, border `#8B93A3`, names full strength | moon | IDLE whose last run finished within the "Finished idle" setting (default 30 min, 0 = off): read, and waiting on you. Not counted by NEXT or LIVE; order unchanged (added 5 Dec) |
 | T3 (no threads) | none | plus (big) | nothing to show; press opens T3 Code |
 | OFFLINE | `#3A1717` / `#FF8A8A`, border `#7A2E2E` | unplugged plug | no server (see Connection); every slot shows it; press opens the T3 Code app |
 | UPDATE | `#2E2610` / `#E8C46A`, border `#5C4A1E` | arrow-down circle | server speaks a different orchestration protocol (426 from `/ws`, or descriptor version ≠ supported); footer names the version |

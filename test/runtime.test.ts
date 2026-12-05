@@ -465,4 +465,19 @@ describe("Runtime effects", () => {
 			expect(streamDeck.settings.setGlobalSettings).not.toHaveBeenCalled();
 		});
 	});
+	it("saves the home keys to the global settings 2 s after they change, and not again while unchanged", async () => {
+		const { backend, rt } = make({ showIdle: true });
+		rt.start();
+		await settle();
+		rt.register("a", slot(0), apply());
+		backend.shell.emit(shellOf([doneRow("t1"), workingRow("t2")]));
+		await vi.advanceTimersByTimeAsync(1900);
+		expect(streamDeck.settings.setGlobalSettings).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(200);
+		expect(streamDeck.settings.setGlobalSettings).toHaveBeenCalledTimes(1);
+		expect(streamDeck.settings.setGlobalSettings).toHaveBeenLastCalledWith(expect.objectContaining({ showIdle: true, slots: { "0": "t1", "1": "t2" } }));
+		backend.shell.emit(shellOf([doneRow("t1"), workingRow("t2")]));
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(streamDeck.settings.setGlobalSettings).toHaveBeenCalledTimes(1);
+	});
 });
