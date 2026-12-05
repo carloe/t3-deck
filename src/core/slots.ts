@@ -16,8 +16,16 @@ const PAGED_CAPACITY = 9;
  * Keys stay put: a thread on this page keeps the key it had, whatever its state does, so a key
  * never changes meaning under your finger. Threads new to the page take the lowest free keys; a
  * key whose thread left stays blank until a newcomer needs it.
+ *
+ * `held` (key → thread id) marks keys kept for snoozed threads: the thread takes its key back
+ * when it returns, and newcomers use such a key only once no blank key is left.
  */
-export function assignSlots(prev: SlotAssignment, ordered: readonly DerivedThread[], page: number): SlotLayout {
+export function assignSlots(
+	prev: SlotAssignment,
+	ordered: readonly DerivedThread[],
+	page: number,
+	held: ReadonlyMap<number, string> = new Map(),
+): SlotLayout {
 	const showMore = ordered.length > KEYS;
 	const capacity = showMore ? PAGED_CAPACITY : KEYS;
 	const pageCount = Math.max(1, Math.ceil(ordered.length / capacity));
@@ -36,10 +44,20 @@ export function assignSlots(prev: SlotAssignment, ordered: readonly DerivedThrea
 		placed.add(t.id);
 	}
 
-	let slot = 0;
+	for (const [slot, threadId] of held) {
+		if (slot < 0 || slot >= capacity || next.has(slot)) continue;
+		const t = byId.get(threadId);
+		if (!t || placed.has(t.id)) continue;
+		next.set(slot, { threadId: t.id });
+		placed.add(t.id);
+	}
+
+	const free = Array.from({ length: capacity }, (_, i) => i).filter((i) => !next.has(i));
+	const blankFirst = [...free.filter((i) => !held.has(i)), ...free.filter((i) => held.has(i))];
 	for (const t of set) {
 		if (placed.has(t.id)) continue;
-		while (next.has(slot)) slot++;
+		const slot = blankFirst.shift();
+		if (slot === undefined) break;
 		next.set(slot, { threadId: t.id });
 		placed.add(t.id);
 	}

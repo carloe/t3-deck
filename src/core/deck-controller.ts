@@ -77,6 +77,8 @@ export class DeckController {
 	#flashes = new Map<string, Flash>();
 	/** Names of the threads on the keys, for a thread that vanishes from the shell entirely. */
 	#goneTitles = new Map<string, { project: string; title: string }>();
+	/** Home keys kept for snoozed threads: they say SNOOZED until the thread returns or a newcomer needs the key. */
+	#held = new Map<number, { threadId: string; project: string; title: string }>();
 	/** Saved home keys from the settings, used once to seed the layout from the first snapshot. */
 	#restore: Map<number, { threadId: string }> | null | undefined = undefined;
 	#inflight = new Map<string, string>();
@@ -224,8 +226,11 @@ export class DeckController {
 			prevAssignment = new Map();
 		}
 		const home = this.#filter === null ? this.#shown : this.#shown.filter((t) => t.projectId === this.#filter);
-		this.#layout = assignSlots(prevAssignment, home, this.#page);
+		if (this.#mode === "home") this.#holdSnoozed(before, now);
+		const held = new Map([...this.#held].map(([k, h]) => [k, h.threadId]));
+		this.#layout = assignSlots(prevAssignment, home, this.#page, held);
 		this.#page = this.#layout.page;
+		this.#releaseHeld(now);
 		if (this.#mode === "home") this.#flashGone(before, now);
 
 		const visible = new Set(this.#mode === "home" ? [...this.#layout.assignment.values()].map((e) => e.threadId) : []);
@@ -255,13 +260,9 @@ export class DeckController {
 			if (t?.listed) continue;
 			const was = this.#goneTitles.get(threadId);
 			const word = goneWord(this.#shell.threads.get(threadId), now);
-			this.#flashes.set(`slot:${p}`, {
-				kind: word,
-				footer: "",
-				until: now + GONE_MS,
-				home: false,
-				gone: { project: t?.projectTitle ?? was?.project ?? "", title: t?.title ?? was?.title ?? "" },
-			});
+			if (word === "SNOOZED") continue; // held by #holdSnoozed instead
+			const gone = { project: t?.projectTitle ?? was?.project ?? "", title: t?.title ?? was?.title ?? "" };
+			this.#flashes.set(`slot:${p}`, { kind: word, footer: "", until: now + GONE_MS, home: false, gone });
 		}
 		for (const p of this.#layout.assignment.keys()) {
 			const f = this.#flashes.get(`slot:${p}`);
@@ -273,6 +274,40 @@ export class DeckController {
 				return t ? [[threadId, { project: t.projectTitle, title: t.title }] as const] : [];
 			}),
 		);
+	}
+
+	/** A key whose thread was just snoozed is kept for it, before newcomers are placed. */
+	#holdSnoozed(before: ReadonlyMap<number, { threadId: string }>, now: number): void {
+		const shownIds = new Set(this.#shown.map((t) => t.id));
+		for (const [p, { threadId }] of before) {
+			if (shownIds.has(threadId)) continue;
+			const t = this.#byId.get(threadId);
+			if (t?.listed || goneWord(this.#shell.threads.get(threadId), now) !== "SNOOZED") continue;
+			const was = this.#goneTitles.get(threadId);
+			this.#flashes.delete(`slot:${p}`);
+			this.#held.set(p, { threadId, project: t?.projectTitle ?? was?.project ?? "", title: t?.title ?? was?.title ?? "" });
+		}
+	}
+
+	/**
+	 * A held key lets go once another thread holds it (its own thread back from snooze, or a
+	 * newcomer) or its thread is no longer snoozed; a thread that left for good says why, like
+	 * any other key.
+	 */
+	#releaseHeld(now: number): void {
+		const capacity = this.#layout.showMore ? SLOT_KEYS - 1 : SLOT_KEYS;
+		for (const [p, h] of this.#held) {
+			if (p >= capacity || this.#layout.assignment.has(p)) {
+				this.#held.delete(p);
+				continue;
+			}
+			const word = goneWord(this.#shell.threads.get(h.threadId), now);
+			if (word === "SNOOZED") continue;
+			this.#held.delete(p);
+			if (this.#mode === "home" && !this.#byId.get(h.threadId)?.listed) {
+				this.#flashes.set(`slot:${p}`, { kind: word, footer: "", until: now + GONE_MS, home: false, gone: { project: h.project, title: h.title } });
+			}
+		}
 	}
 
 	#view(): DeckView {
@@ -297,6 +332,7 @@ export class DeckController {
 			cursor: this.#cursor,
 			armed: this.#armed && { project: this.#armed.project, bar: armStep(this.#armed.armedAt, now) },
 			flashes: this.#flashes,
+			held: this.#held,
 			drawIn: this.#drawIn,
 			bounce: this.#bounce,
 			prompts: promptList(this.#settings),
@@ -311,6 +347,7 @@ export class DeckController {
 	#setMode(m: DeckView["mode"]): void {
 		if (m === this.#mode) return;
 		this.#mode = m;
+		if (this.#page !== 0) this.#held.clear();
 		this.#page = 0;
 		for (const key of this.#flashes.keys()) if (key.startsWith("slot:")) this.#flashes.delete(key);
 		this.#recompute();
@@ -321,6 +358,7 @@ export class DeckController {
 		this.#filter = projectId;
 		this.#page = 0;
 		this.#layout = { ...this.#layout, assignment: new Map() };
+		this.#held.clear();
 		if (this.#mode === "home") this.#recompute();
 		else this.#setMode("home");
 	}
@@ -391,9 +429,10 @@ export class DeckController {
 		}
 		if (this.#mode === "prompts") return this.#pressPrompt(p);
 
-		if (this.#layout.assignment.size === 0) return p === 0 ? [{ type: "openApp" }] : [];
+		if (this.#layout.assignment.size === 0 && this.#held.size === 0) return p === 0 ? [{ type: "openApp" }] : [];
 		if (this.#layout.showMore && p === SLOT_KEYS - 1) {
 			this.#page = (this.#page + 1) % this.#layout.pageCount;
+			this.#held.clear();
 			this.#recompute();
 			return [];
 		}

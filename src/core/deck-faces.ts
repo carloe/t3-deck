@@ -58,6 +58,8 @@ export interface DeckView {
 	cursor: NextCursor;
 	armed: { project: string; bar: 1 | 0.67 | 0.33 } | null;
 	flashes: ReadonlyMap<string, Flash>;
+	/** Home keys kept for snoozed threads (key → the thread's names). */
+	held: ReadonlyMap<number, { project: string; title: string }>;
 	drawIn: ReadonlyMap<string, number>;
 	bounce: ReadonlyMap<Scope, number>;
 	prompts: readonly string[];
@@ -141,11 +143,14 @@ function slotFace(v: DeckView, p: number): KeyFace {
 		return text === undefined ? BLANK : promptFace(text, v.selected?.projectTitle ?? null);
 	}
 
-	if (v.layout.assignment.size === 0) return p === 0 ? statusFace("T3") : BLANK;
+	if (v.layout.assignment.size === 0 && v.held.size === 0) return p === 0 ? statusFace("T3") : BLANK;
 	if (v.layout.showMore && p === SLOT_KEYS - 1) return controlFace("MORE", `page ${v.layout.page + 1}/${v.layout.pageCount}`);
 	const entry = v.layout.assignment.get(p);
 	const thread = entry && v.byId.get(entry.threadId);
-	if (!thread) return BLANK;
+	if (!thread) {
+		const h = v.held.get(p);
+		return h ? goneFace("SNOOZED", h.project, h.title) : BLANK;
+	}
 	return threadFace(thread, {
 		selected: thread.id === v.selected?.id,
 		now: v.faceNow,

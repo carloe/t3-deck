@@ -222,6 +222,62 @@ describe("home", () => {
 		expect(slotWords(c, 3)).toEqual(["SNOOZED", "ARCHIVED", "REMOVED"]);
 	});
 
+	describe("a snoozed thread's key", () => {
+		const until = (min: number) => ({ snoozedUntil: new Date(T0 + min * 60_000).toISOString() });
+
+		it("keeps saying SNOOZED with the thread's name, not only for 3 s", () => {
+			const c = make([row("s", "IDLE"), row("b", "IDLE", { min: 2 })]);
+			c.setShell(shell([row("s", "IDLE", { extra: until(60) }), row("b", "IDLE", { min: 2 })]));
+			advance(c, 10 * 60_000);
+			expect(word(c.face(slot(0)))).toBe("SNOOZED");
+			expect(c.face(slot(0)).lines?.bottom).toBe("s");
+			expect(c.homeSlots()).toEqual({ "1": "b" });
+		});
+
+		it("is left alone while a blank key is free for a newcomer", () => {
+			const c = make([row("s", "IDLE"), row("b", "IDLE", { min: 2 })]);
+			c.setShell(shell([row("s", "IDLE", { extra: until(60) }), row("b", "IDLE", { min: 2 })]));
+			c.setShell(shell([row("s", "IDLE", { extra: until(60) }), row("b", "IDLE", { min: 2 }), row("n", "APPROVE")]));
+			expect(slotTitles(c, 3)).toEqual(["s", "b", "n"]);
+			expect(word(c.face(slot(0)))).toBe("SNOOZED");
+		});
+
+		it("gets its thread back when the snooze ends", () => {
+			const c = make([row("s", "IDLE"), row("b", "IDLE", { min: 2 })]);
+			c.setShell(shell([row("s", "IDLE", { extra: until(5) }), row("b", "IDLE", { min: 2 }), row("n", "APPROVE")]));
+			expect(slotTitles(c, 3)).toEqual(["s", "b", "n"]);
+			advance(c, 5 * 60_000 + 1000);
+			expect(slotWords(c, 3)).toEqual(["IDLE", "IDLE", "APPROVE"]);
+			expect(slotTitles(c, 3)).toEqual(["s", "b", "n"]);
+		});
+
+		it("is let go when a project filter starts a new board", () => {
+			const c = make([row("s", "IDLE"), row("b", "IDLE", { min: 2 })]);
+			c.setShell(shell([row("s", "IDLE", { extra: until(60) }), row("b", "IDLE", { min: 2 })]));
+			c.press(PROJECTS_KEY);
+			c.press(slot(0));
+			expect(slotTitles(c, 2)).toEqual(["b", undefined]);
+		});
+
+		it("survives a trip to the prompts page", () => {
+			const c = make([row("s", "IDLE"), row("b", "IDLE", { min: 2 })]);
+			c.setShell(shell([row("s", "IDLE", { extra: until(60) }), row("b", "IDLE", { min: 2 })]));
+			c.press(PROMPTS);
+			c.press(slot(9));
+			expect(word(c.face(slot(0)))).toBe("SNOOZED");
+		});
+
+		it("says ARCHIVED for 3 s, then goes blank, if the snoozed thread is archived", () => {
+			const c = make([row("s", "IDLE"), row("b", "IDLE", { min: 2 })]);
+			c.setShell(shell([row("s", "IDLE", { extra: until(60) }), row("b", "IDLE", { min: 2 })]));
+			advance(c, 60_000);
+			c.setShell(shell([row("s", "IDLE", { extra: { ...until(60), archivedAt: ago(0) } }), row("b", "IDLE", { min: 2 })]));
+			expect(word(c.face(slot(0)))).toBe("ARCHIVED");
+			advance(c, 3100);
+			expect(c.face(slot(0))).toEqual(BLANK);
+		});
+	});
+
 	it("no gone flash when a thread is only hidden by a setting, paged out, or its key is refilled at once", () => {
 		const c = make([row("w", "WORKING"), row("i", "IDLE", { min: 2 })]);
 		c.setSettings(settings({ showWorking: false }));

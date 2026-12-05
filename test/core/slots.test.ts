@@ -41,6 +41,28 @@ describe("assignSlots", () => {
 		expect(ids(third.assignment)).toEqual(["0:a", "1:x", "2:c"]);
 	});
 
+	it("newcomers take blank keys before a key held for a snoozed thread", () => {
+		const prev: SlotAssignment = new Map([[1, { threadId: "a" }]]);
+		const l = assignSlots(prev, [mk("a", 4), mk("x", 1), mk("y", 1)], 0, new Map([[0, "zz"]]));
+		expect(ids(l.assignment)).toEqual(["1:a", "2:x", "3:y"]);
+	});
+
+	it("a key held for a snoozed thread goes to a newcomer when no blank key is left", () => {
+		const nine = list(9);
+		const prev: SlotAssignment = new Map(nine.map((t, i) => [i + 1, { threadId: t.id }]));
+		const l = assignSlots(prev, [...nine, mk("x", 1)], 0, new Map([[0, "zz"]]));
+		expect(l.assignment.get(0)?.threadId).toBe("x");
+	});
+
+	it("a thread back from snooze reclaims the key held for it", () => {
+		const prev: SlotAssignment = new Map([[0, { threadId: "a" }]]);
+		const l = assignSlots(prev, [mk("x", 1), mk("a", 4), mk("s", 4)], 0, new Map([[2, "s"]]));
+		expect(ids(l.assignment)).toEqual(["0:a", "1:x", "2:s"]);
+		// Ahead of a newcomer that sorts first and would otherwise take the lowest hole.
+		const m = assignSlots(prev, [mk("x", 1), mk("a", 4), mk("s", 4)], 0, new Map([[1, "s"]]));
+		expect(ids(m.assignment)).toEqual(["0:a", "1:s", "2:x"]);
+	});
+
 	it("a new needs-you thread evicts the lowest-priority sticky thread when the page is full", () => {
 		const ten = list(10);
 		const full = assignSlots(empty, ten, 0);
