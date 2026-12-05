@@ -90,7 +90,7 @@ describe("other faces", () => {
 		expect(t3.footer?.text).toBe("none yet");
 	});
 	it("controlFace borders and colours", () => {
-		expect(controlFace("NEXT", "atlas").border).toBe("#7A4A1E");
+		expect(controlFace("NEXT", "atlas").border).toBe("#A8641F");
 		expect(controlFace("NEXT", "atlas").big?.color).toBe("#FF9F43");
 		expect(controlFace("CLEAR", "nobody").border).toBe("#2A5C44");
 		expect(controlFace("BACK", "").border).toBe("#9CC4FF");

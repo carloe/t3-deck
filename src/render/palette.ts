@@ -47,7 +47,7 @@ export const C = {
 	// NEXT
 	nextBand: "#FFB877",
 	nextBig: "#FF9F43",
-	nextBorder: "#7A4A1E",
+	nextBorder: "#A8641F",
 	// CLEAR
 	clearFg: "#5ED39A",
 	clearBorder: "#2A5C44",
