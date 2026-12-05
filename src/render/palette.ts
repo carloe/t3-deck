@@ -8,8 +8,8 @@ export const C = {
 	// Name and footer text
 	projectText: "#F2F4F8",
 	titleText: "#B8C0CE",
-	dimProjectText: "#9AA2B1",
-	dimTitleText: "#7E8796",
+	dimProjectText: "#A3ABB9",
+	dimTitleText: "#8A93A2",
 	footerText: "#9AA2B1",
 	badgeBorder: "#3A4150",
 

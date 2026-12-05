@@ -52,10 +52,11 @@ Pinned threads (`pinnedAt`) go first within their bucket. Hidden threads still c
 - Long press is not used in v1.
 
 ## Key anatomy (144 canvas units)
-- **Band** (top, 36 tall): drawn symbol (20) + STATE word (JetBrains Mono 800, 20, caps, tracking 0.04em) on the state colour. Only blocking needs-you bands blink.
-- **Name, two lines** (top 47, 4 apart): the **project** (JetBrains Mono 700, 20, `#F2F4F8`) over the **thread title** (JetBrains Mono 500, 20, `#B8C0CE`); dimmed `#9AA2B1` / `#7E8796`. Max 9 characters each, longer cut to 8 + "…". A project usually has several threads and titles are sentences, so neither line works alone. 20 units is 10 px on the key, exactly the legibility floor: check it on the device early, and fall back to one line (project, 24) if it doesn't read.
-- **Footer** (bottom 12): time in state (JetBrains Mono 700, 22, tabular digits, `#9AA2B1`) left; provider badge right (24 square, 2 px `#3A4150` border, letter 14/800: C Claude, X Codex, otherwise the provider's first letter, from `providerInstanceId`).
-- **Border:** 3 units; `#23262D` default, `#3A4150` idle, `#E6E9EF` selected.
+- **Rounded mask:** the deck shows every key under rounded corners, radius ≈ 14 of 144 (measured in the Stream Deck app; the boards' 12 %, 17, is the worst case and must also hold). Nothing square may reach an edge: anything that touches one follows the curve, and content keeps to a column 14 in from each side.
+- **Band** (top, to 38): drawn symbol (20) + STATE word (JetBrains Mono 800, 20, caps, tracking 0.04em) on the state colour, centred on the part inside the border. A filled band stops at the border's inner edge and its top corners follow it (radius 11 there); an unfilled band has a 2-unit rule at 38 across the inside of the border. Only blocking needs-you bands blink.
+- **Name, two lines** (baselines 66 and 92): the **project** (JetBrains Mono 700, 20, `#F2F4F8`) over the **thread title** (JetBrains Mono 500, 20, `#B8C0CE`); dimmed `#A3ABB9` / `#8A93A2` (a step brighter than first drawn, so dimmed titles still read at 10 px). Max 9 characters each, longer cut to 8 + "…". A project usually has several threads and titles are sentences, so neither line works alone. 20 units is 10 px on the key, exactly the legibility floor: check it on the device early, and fall back to one line (project, 24) if it doesn't read.
+- **Footer** (bottom 12): time in state (JetBrains Mono 700, 22, tabular digits, `#9AA2B1`) left; provider badge right, its right edge on the content column (22 square, radius 5, 2 px `#3A4150` border, letter 14/800: C Claude, X Codex, otherwise the provider's first letter, from `providerInstanceId`).
+- **Border:** a rounded ring, 3 units, outer edge 1.5 in with radius 14 (centre line 3 in, radius 12.5), so it stays one continuous outline under the mask; `#23262D` default, `#3A4150` idle, `#E6E9EF` selected.
 - Control keys replace the name with a 44-unit drawn symbol.
 - **Legibility floor:** nothing under 10 px on the real 72 px key; at most four elements per key.
 
@@ -75,7 +76,7 @@ Pinned threads (`pinnedAt`) go first within their bucket. Hidden threads still c
 | UPDATE | `#2E2610` / `#E8C46A`, border `#5C4A1E` | arrow-down circle | server speaks a different orchestration protocol (426 from `/ws`, or descriptor version ≠ supported); footer names the version |
 | STALE | `#2E2610` / `#E8C46A` | clock | socket open but no Pong for 20 s; times stop |
 | SIGN IN | `#2E2610` / `#E8C46A`, border `#5C4A1E` | key | token rejected (401) and automatic re-issue failed; press opens the settings |
-| ARMED | whole key `#FF9F43` (border too), ink `#1C1105` for word, symbol and footer; no band rule, **no blink** | stop octagon, big, in ink | STOP pressed once. It must not look like APPROVE/ASK: those are an agent waiting on Carlo, this is Carlo mid-action. A bar along the bottom (8 units tall, ink at 35 %) drains in three steps, one per second, then the key disarms back to STOP |
+| ARMED | whole key `#FF9F43` (border too), ink `#1C1105` for word, symbol and footer; no band rule, **no blink** | stop octagon, big, in ink | STOP pressed once. It must not look like APPROVE/ASK: those are an agent waiting on Carlo, this is Carlo mid-action. A bar along the bottom (a 4-unit track across the content column, ink at 15 %, filled at 60 %) drains in three steps, one per second, then the key disarms back to STOP |
 | MORE, NEXT, CLEAR, REFUSED, LIVE | as on the boards | as on the boards | unchanged |
 
 Compared with the herdr design: BLOCKED split into APPROVE and ASK, FAILED and SIGN IN are new, UNKNOWN is gone (T3 reports state rather than guessing it), SPACES became PROJECTS and ESC became STOP. `usageLimitResetAt` (usage limit hit) can show as FAILED with the reset time in the footer for now.

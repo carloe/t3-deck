@@ -57,8 +57,20 @@ describe("renderSvg", () => {
 		expect(b).toContain('<g opacity="0.3">');
 		expect(b.replace('<g opacity="0.3">', "<g>")).toBe(a);
 	});
-	it("bar 0.67 draws a rect 96.48 wide", () => {
-		expect(renderSvg(armedFace("atlas", 0.67), fonts)).toMatch(/<rect x="0" y="136" width="96.48" height="8"/);
+	it("bar 0.67 fills two thirds of a track inside the content column", () => {
+		const s = renderSvg(armedFace("atlas", 0.67), fonts);
+		expect(s).toMatch(/<rect x="14" y="135" width="116" height="4" rx="2"[^>]*opacity="0.15"/);
+		expect(s).toMatch(/<rect x="14" y="135" width="77.72" height="4" rx="2"[^>]*opacity="0.6"/);
+	});
+	it("follows the deck's rounded mask: rounded ring, banded fills with rounded top corners", () => {
+		for (const f of faces) {
+			const s = renderSvg(f, fonts);
+			// The ring: outer edge 1.5 in at radius MASK_R (14).
+			expect(s, JSON.stringify(f)).toContain(`<rect x="3" y="3" width="138" height="138" rx="12.5" fill="none" stroke="${f.border}" stroke-width="3"/>`);
+			// No square fill reaches an edge except the whole-key background.
+			expect(s.match(/<rect x="0" y="0"/g)).toHaveLength(1);
+			if (f.band?.bg) expect(s).toContain(`<path d="M3 38V15.5A12.5 12.5 0 0 1 15.5 3H128.5A12.5 12.5 0 0 1 141 15.5V38Z" fill="${f.band.bg}"/>`);
+		}
 	});
 	it("drawIn and bounce frames change the output", () => {
 		const done = threadFace(thread({ state: "DONE", blinks: false }), opts);

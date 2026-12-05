@@ -92,6 +92,26 @@ for (const [name, face, frame] of samples) {
 		console.error(`FAILED ${name}:`, e);
 	}
 }
+// Every face under the hardware's rounded mask (rx 14 measured on the deck; rx 17 is the boards' 12 %, a worst case).
+function sheet(radius: number): string {
+	const KEY = 144, GAP = 20, COLS = 8;
+	const rows = Math.ceil(samples.length / COLS);
+	const w = GAP + COLS * (KEY + GAP), h = GAP + rows * (KEY + GAP + 18);
+	let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="#2A2A2A"/>`;
+	samples.forEach(([name, face, frame], i) => {
+		const kx = GAP + (i % COLS) * (KEY + GAP), ky = GAP + Math.floor(i / COLS) * (KEY + GAP + 18);
+		const inner = renderSvg(face, fonts, frame).replace(` width="${KEY}" height="${KEY}"`, ` x="${kx}" y="${ky}" width="${KEY}" height="${KEY}"`);
+		s += `<rect x="${kx - 5}" y="${ky - 5}" width="${KEY + 10}" height="${KEY + 10}" rx="${radius + 5}" fill="#3C3C3C"/>`;
+		s += `<g clip-path="url(#k${i})"><clipPath id="k${i}"><rect x="${kx}" y="${ky}" width="${KEY}" height="${KEY}" rx="${radius}"/></clipPath>${inner}</g>`;
+		s += `<path d="${fonts.textPath(name, 500, 12, kx, ky + KEY + 16)}" fill="#999"/>`;
+	});
+	return s + "</svg>";
+}
+for (const r of [14, 17]) {
+	writeFileSync(`${OUT}/sheet-r${r}.png`, new Resvg(sheet(r)).render().asPng());
+	writeFileSync(`${OUT}/sheet-r${r}-device.png`, new Resvg(sheet(r), { fitTo: { mode: "zoom", value: 0.5 } }).render().asPng());
+}
+
 writeFileSync(
 	`${OUT}/index.html`,
 	`<!doctype html><meta charset="utf-8"><title>T3 Deck samples</title><style>

@@ -28,7 +28,7 @@ describe("threadFace", () => {
 	});
 	it("WORKING dims lines and ripples; animate off gives null", () => {
 		const f = threadFace(thread({ state: "WORKING", blinks: false }), opts);
-		expect(f.lines).toMatchObject({ topColor: "#9AA2B1", bottomColor: "#7E8796" });
+		expect(f.lines).toMatchObject({ topColor: "#A3ABB9", bottomColor: "#8A93A2" });
 		expect(f.anim).toBe("ripple");
 		expect(f.band?.symbol).toBe("dots");
 		expect(threadFace(thread({ state: "WORKING", blinks: false }), { ...opts, animate: false }).anim).toBeNull();
@@ -37,7 +37,7 @@ describe("threadFace", () => {
 		const f = threadFace(thread({ state: "IDLE", blinks: false }), opts);
 		expect(f.band).toMatchObject({ bg: null, fg: "#8B93A3", rule: true });
 		expect(f.border).toBe("#3A4150");
-		expect(f.lines?.topColor).toBe("#9AA2B1");
+		expect(f.lines?.topColor).toBe("#A3ABB9");
 	});
 	it("fresh IDLE has a filled light band, brighter border and full-strength lines", () => {
 		const f = threadFace(thread({ state: "IDLE", blinks: false, fresh: true }), opts);
@@ -54,7 +54,7 @@ describe("threadFace", () => {
 		const s = threadFace(thread({ state: "FAILED", blinks: false, seen: true }), opts);
 		expect(s.band?.opacity).toBe(0.55);
 		expect(s.border).toBe("#3A4150");
-		expect(s.lines?.topColor).toBe("#9AA2B1");
+		expect(s.lines?.topColor).toBe("#A3ABB9");
 	});
 	it("usage-limit FAILED shows the reset clock only while in the future", () => {
 		const reset = "2026-12-03T15:30:00Z";
