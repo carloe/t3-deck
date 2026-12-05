@@ -8,6 +8,7 @@ import { type ArmedStop, type Refusal, canPrompt, canStop } from "./guards.js";
 import { type NextCursor, nextQueue, pickNext } from "./next.js";
 import { orderThreads } from "./order.js";
 import { projectKeys } from "./projects.js";
+import { hasOpenOrderFix } from "./server-features.js";
 import { emptyShell, type ShellState } from "./shell-store.js";
 import { assignSlots, type SlotLayout } from "./slots.js";
 import type { GoneWord } from "../render/faces.js";
@@ -72,6 +73,10 @@ export class DeckController {
 	#filter: string | null = null;
 	#page = 0;
 	#selected: string | null = null;
+	/** When the selection was last made: a deck press (now) or a T3 open (its openedAt). */
+	#selectedAt = Number.NEGATIVE_INFINITY;
+	/** The server records every thread switch, so the selection follows T3 Code too. */
+	#followOpens = false;
 	#cursor: NextCursor = { lastId: null, lastIndex: 0, at: 0 };
 	#armed: (ArmedStop & { project: string; step: 1 | 0.67 | 0.33 }) | null = null;
 	#flashes = new Map<string, Flash>();
@@ -119,6 +124,14 @@ export class DeckController {
 				.filter(([k]) => Number.isInteger(k) && k >= 0 && k < SLOT_KEYS);
 			this.#restore = new Map(saved);
 		}
+		this.#recompute();
+		this.#emit();
+	}
+
+	setServerVersion(v: string | undefined): void {
+		const follow = hasOpenOrderFix(v);
+		if (follow === this.#followOpens) return;
+		this.#followOpens = follow;
 		this.#recompute();
 		this.#emit();
 	}
@@ -210,6 +223,7 @@ export class DeckController {
 		this.#all = deriveAll(this.#shell, now, this.#settings);
 		this.#byId = new Map(this.#all.map((t) => [t.id, t]));
 		if (this.#selected !== null && !this.#byId.has(this.#selected)) this.#selected = null;
+		this.#followT3();
 
 		this.#shown = orderThreads(this.#all.filter((t) => t.shown));
 		const before = this.#layout.assignment;
@@ -363,6 +377,19 @@ export class DeckController {
 		else this.#setMode("home");
 	}
 
+	/**
+	 * The thread T3 Code showed last becomes the selection when that open is newer than the last
+	 * selection (a deck press or an earlier open), so a stale or resent open never undoes a press.
+	 */
+	#followT3(): void {
+		if (!this.#followOpens) return;
+		let newest: DerivedThread | undefined;
+		for (const t of this.#all) if (t.openedAt !== null && (newest === undefined || t.openedAt > (newest.openedAt ?? 0))) newest = t;
+		if (newest?.openedAt == null || newest.openedAt <= this.#selectedAt) return;
+		this.#select(newest.id);
+		this.#selectedAt = newest.openedAt;
+	}
+
 	#select(id: string): void {
 		if (this.#armed && this.#armed.threadId !== id) this.#armed = null;
 		this.#selected = id;
@@ -440,6 +467,7 @@ export class DeckController {
 		const thread = entry && this.#byId.get(entry.threadId);
 		if (!thread) return [];
 		this.#select(thread.id);
+		this.#selectedAt = this.#now();
 		const i = nextQueue(this.#all, "all").findIndex((q) => q.id === thread.id);
 		this.#cursor = { lastId: thread.id, lastIndex: Math.max(0, i), at: this.#now() };
 		return [{ type: "open", threadId: thread.openId }];
@@ -467,6 +495,7 @@ export class DeckController {
 		if (!r.thread) return [];
 		this.#cursor = r.cursor;
 		this.#select(r.thread.id);
+		this.#selectedAt = this.#now();
 		this.#setMode("home");
 		return [{ type: "open", threadId: r.thread.openId }];
 	}

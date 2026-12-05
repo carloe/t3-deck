@@ -75,7 +75,11 @@ export class Runtime {
 			this.#lastNews = Date.now();
 			this.controller.setShell(s);
 		});
-		this.backend.info.subscribe(() => this.#sendStatus());
+		this.controller.setServerVersion(this.backend.info.value.serverVersion);
+		this.backend.info.subscribe((info) => {
+			this.controller.setServerVersion(info.serverVersion);
+			this.#sendStatus();
+		});
 		this.sd.ui.onDidAppear((ev) => {
 			this.#inspectors.add(ev.action.id);
 			this.#sendStatus();

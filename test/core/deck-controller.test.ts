@@ -1102,3 +1102,88 @@ describe("onChange", () => {
 		expect(n).toBe(afterFirst + 1);
 	});
 });
+
+// ---- selection follows T3 -------------------------------------------------------------------
+
+describe("selection follows T3", () => {
+	const NIGHTLY = "0.1.14-nightly.20261205.5748";
+	const at = (id: string, kind: Kind, ms: number | null, extra: Partial<T3Thread> = {}): T3Thread =>
+		row(id, kind, { extra: { opens: ms === null ? null : { openedAt: T0 + ms }, ...extra } });
+	/** The TARGET key's thread title, or "pick one" without a selection. Leaves the deck on home. */
+	function target(c: DeckController): string | undefined {
+		c.press(PROMPTS);
+		const t = c.face(slot(9)).lines?.bottom;
+		c.press(PROMPTS);
+		return t;
+	}
+	function follow(rows: T3Thread[], version = NIGHTLY): DeckController {
+		const c = make(rows);
+		c.setServerVersion(version);
+		return c;
+	}
+
+	it("selects the thread most recently opened in T3 on first data", () => {
+		const c = follow([at("a", "IDLE", -5000), at("b", "IDLE", -1000)]);
+		expect(target(c)).toBe("b");
+	});
+
+	it("follows a switch made in T3", () => {
+		const c = follow([at("a", "IDLE", -5000), at("b", "IDLE", -1000)]);
+		c.setShell(shell([at("a", "IDLE", 500), at("b", "IDLE", -1000)]));
+		expect(target(c)).toBe("a");
+	});
+
+	it("ignores T3 on servers without the fix", () => {
+		const c = follow([at("a", "IDLE", -5000), at("b", "IDLE", -1000)], "0.1.13");
+		expect(target(c)).toBe("pick one");
+	});
+
+	it("a deck press wins over an older open", () => {
+		const c = follow([at("a", "IDLE", -5000), at("b", "IDLE", -1000)]);
+		const pa = [0, 1].find((p) => c.face(slot(p)).lines?.bottom === "a")!;
+		c.press(slot(pa));
+		c.setShell(shell([at("a", "IDLE", -5000), at("b", "IDLE", -200)]));
+		expect(target(c)).toBe("a");
+	});
+
+	it("a later open wins over a deck press", () => {
+		const c = follow([at("a", "IDLE", -5000), at("b", "IDLE", -1000)]);
+		const pa = [0, 1].find((p) => c.face(slot(p)).lines?.bottom === "a")!;
+		c.press(slot(pa));
+		advance(c, 1000);
+		c.setShell(shell([at("a", "IDLE", -5000), at("b", "IDLE", 1000)]));
+		expect(target(c)).toBe("b");
+	});
+
+	it("a resent snapshot with the same opens doesn't move the selection", () => {
+		const rows = [at("a", "IDLE", -5000), at("b", "IDLE", -1000)];
+		const c = follow(rows);
+		const pa = [0, 1].find((p) => c.face(slot(p)).lines?.bottom === "a")!;
+		c.press(slot(pa));
+		c.setShell(shell(rows.map((r) => structuredClone(r))));
+		expect(target(c)).toBe("a");
+	});
+
+	it("disarms Stop when T3 switches thread", () => {
+		const c = follow([at("a", "WORKING", -1000), at("b", "WORKING", -5000)]);
+		expect(c.press(STOP)).toEqual([]);
+		expect(word(c.face(STOP))).toBe("ARMED");
+		c.setShell(shell([at("a", "WORKING", -1000), at("b", "WORKING", 500)]));
+		expect(word(c.face(STOP))).toBe("STOP");
+		expect(c.press(STOP)).toEqual([]);
+		expect(c.press(STOP)).toEqual([{ type: "stop", threadId: "b" }]);
+	});
+
+	it("a subagent opened after its parent leaves the parent selected", () => {
+		const sub = { lineage: { parentThreadId: "p", relationshipToParent: "subagent" as const, rootThreadId: "p" } };
+		const c = follow([at("p", "IDLE", 0), at("s", "IDLE", 34, sub)]);
+		expect(target(c)).toBe("p");
+	});
+
+	it("a removed selection stays clear", () => {
+		const c = follow([at("a", "IDLE", -5000), at("b", "IDLE", -1000)]);
+		expect(target(c)).toBe("b");
+		c.setShell(shell([at("a", "IDLE", -5000)]));
+		expect(target(c)).toBe("pick one");
+	});
+});

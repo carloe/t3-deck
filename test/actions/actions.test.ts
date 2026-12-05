@@ -162,6 +162,18 @@ describe("actions", () => {
 		backend.dispose();
 	});
 
+	it("the T3 server version reaches the controller, at start and on change", async () => {
+		const backend = new FakeBackend();
+		backend.info.emit({ serverVersion: "0.1.13" });
+		const controller = new DeckController({ now: () => Date.now(), refuseWorking: true });
+		const setVersion = vi.spyOn(controller, "setServerVersion");
+		const painter = new KeyPainter(fonts, { setInterval, clearInterval, now: () => Date.now() });
+		new Runtime(backend, controller, painter, streamDeck as unknown as typeof realStreamDeck).start();
+		expect(setVersion).toHaveBeenLastCalledWith("0.1.13");
+		backend.info.emit({ serverVersion: "0.1.14-nightly.20261205.5748" });
+		expect(setVersion).toHaveBeenLastCalledWith("0.1.14-nightly.20261205.5748");
+	});
+
 	it("a refused stop calls showAlert", async () => {
 		const backend = new FakeBackend();
 		const { rt } = world(backend);
