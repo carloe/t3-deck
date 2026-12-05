@@ -27,7 +27,8 @@ A Stream Deck MK.2 plugin that answers "which T3 Code thread needs me, and take 
 - A bundled profile with the home layout, never auto-switched to.
 
 ## Non-goals
-As the brief (one-press approve, reading output on keys, motion beyond the listed animations), plus: Windows, Marketplace packaging, remote T3 environments, dials, herdr backend, new thread from template, long press.
+As the brief (one-press approve, reading output on keys, motion beyond the listed animations), plus: Marketplace packaging, remote T3 environments, dials, herdr backend, new thread from template, long press.
+Windows was a non-goal for v1; since 5 Dec 2026 it is a goal (port not started). New features must not rely on macOS-only mechanisms.
 
 ## Anti-goals (a failure even if it works)
 - The token or the `/ws` URL (it carries the ticket) appears in any log, action setting or error message.
@@ -115,7 +116,7 @@ Split into small modules so each is testable with fakes:
 - **deck-controller.ts**: holds UI state (mode: home | projects | prompts; project filter; page; selected thread id; armed stop; transient flashes) and turns ShellState + settings + UI state into one `KeyFace` per position. Pure apart from an injected clock.
 
 ### UI state rules
-- **Selected thread**: the last thread opened from a slot or via Next. None at start. Cleared if the thread disappears. Selected slot gets the `#E6E9EF` border.
+- **Selected thread**: the last thread opened from a slot or via Next, or (on T3 servers with the open-order fix) in T3 Code itself, whichever happened last; see `2026-12-05-deck-follows-t3-selection-design.md`. Cleared if the thread disappears. Selected slot gets the `#E6E9EF` border.
 - **Projects**: press → mode `projects` (Projects key shows BACK). Tap a project key → filter on, mode home, Projects key shows ALL with project name in footer. Press ALL → filter off. Press BACK → home, filter unchanged.
 - **Prompts**: press → mode `prompts`, keys 1–9 = the first 9 prompts from settings (empty lines dropped), key 10 = TARGET (selected thread). Press a prompt → guard → send → flash SENT (start) or QUEUED (queue) on that key for 1.5 s, then return home. REFUSED flash 1.5 s, stay on prompts. No selected thread → prompts keys show the prompt text but a press shows REFUSED "pick one". Prompts key shows BACK while on the page.
 - **Stop**: no selected thread → press shows REFUSED "pick one". Otherwise first press arms (snapshot the thread's derived state + `activeRunId`), 3 one-second steps (bar 100/67/33 %), then disarm. Second press within the window → guard → `thread.stop` → STOP key flashes SENT 1.5 s; failure → REFUSED + `showAlert`. Arming is cleared if the selection changes.
