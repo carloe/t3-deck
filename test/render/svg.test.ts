@@ -66,10 +66,10 @@ describe("renderSvg", () => {
 		for (const f of faces) {
 			const s = renderSvg(f, fonts);
 			// The ring: outer edge 1.5 in at radius MASK_R (14).
-			expect(s, JSON.stringify(f)).toContain(`<rect x="3" y="3" width="138" height="138" rx="12.5" fill="none" stroke="${f.border}" stroke-width="3"/>`);
+			expect(s, JSON.stringify(f)).toContain(`<rect x="4.5" y="4.5" width="135" height="135" rx="11" fill="none" stroke="${f.border}" stroke-width="6"/>`);
 			// No square fill reaches an edge except the whole-key background.
 			expect(s.match(/<rect x="0" y="0"/g)).toHaveLength(1);
-			if (f.band?.bg) expect(s).toContain(`<path d="M3 38V15.5A12.5 12.5 0 0 1 15.5 3H128.5A12.5 12.5 0 0 1 141 15.5V38Z" fill="${f.band.bg}"/>`);
+			if (f.band?.bg) expect(s).toContain(`<path d="M4.5 38V15.5A11 11 0 0 1 15.5 4.5H128.5A11 11 0 0 1 139.5 15.5V38Z" fill="${f.band.bg}"/>`);
 		}
 	});
 	it("drawIn and bounce frames change the output", () => {

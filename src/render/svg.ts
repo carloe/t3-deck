@@ -23,7 +23,7 @@ export const bandWordSize = (word: string): number => (Array.from(word).length >
  * keeps to a column 14 in from each side.
  */
 export const MASK_R = 14;
-const RING_W = 3;
+const RING_W = 6;
 /** Centre line of the ring and its radius: the outer edge is MASK_R, 1.5 in. */
 const RING_IN = 1.5 + RING_W / 2;
 const RING_R = MASK_R - RING_W / 2;
