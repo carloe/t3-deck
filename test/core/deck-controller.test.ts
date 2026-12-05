@@ -1189,6 +1189,114 @@ describe("selection follows T3", () => {
 		expect(target(c)).toBe("a");
 	});
 
+	const slotOf = (c: DeckController, id: string): number => Array.from({ length: 10 }, (_, p) => p).find((p) => c.face(slot(p)).lines?.bottom === id)!;
+
+	describe("rapid deck presses", () => {
+		/** Press a, then b 200 ms later; T3 hasn't echoed either yet. */
+		function pressAThenB(): DeckController {
+			const c = follow([at("a", "IDLE", -5000), at("b", "IDLE", -1000), at("c", "IDLE", -9000)]);
+			c.press(slot(slotOf(c, "a")));
+			advance(c, 200);
+			c.press(slot(slotOf(c, "b")));
+			return c;
+		}
+
+		it("the echo of an earlier press, stamped after the later press, doesn't flip back", () => {
+			const c = pressAThenB();
+			advance(c, 100);
+			c.setShell(shell([at("a", "IDLE", 300), at("b", "IDLE", -1000), at("c", "IDLE", -9000)]));
+			expect(target(c)).toBe("b");
+			c.setShell(shell([at("a", "IDLE", 300), at("b", "IDLE", 350), at("c", "IDLE", -9000)]));
+			expect(target(c)).toBe("b");
+		});
+
+		it("both echoes in one snapshot leave the later press selected", () => {
+			const c = pressAThenB();
+			c.setShell(shell([at("a", "IDLE", 300), at("b", "IDLE", 350), at("c", "IDLE", -9000)]));
+			expect(target(c)).toBe("b");
+		});
+
+		it("an ignored echo stays ignored when the later press's own open never comes", () => {
+			const c = pressAThenB();
+			c.setShell(shell([at("a", "IDLE", 300), at("b", "IDLE", -1000), at("c", "IDLE", -9000)]));
+			advance(c, 10_000);
+			expect(target(c)).toBe("b");
+		});
+
+		it("an open of the earlier thread made in T3 after the later press's echo wins", () => {
+			const c = pressAThenB();
+			c.setShell(shell([at("a", "IDLE", 300), at("b", "IDLE", 350), at("c", "IDLE", -9000)]));
+			advance(c, 1000);
+			c.setShell(shell([at("a", "IDLE", 1400), at("b", "IDLE", 350), at("c", "IDLE", -9000)]));
+			expect(target(c)).toBe("a");
+		});
+
+		it("an open of another thread made in T3 wins while the echo is awaited", () => {
+			const c = pressAThenB();
+			c.setShell(shell([at("a", "IDLE", -5000), at("b", "IDLE", -1000), at("c", "IDLE", 400)]));
+			expect(target(c)).toBe("c");
+		});
+
+		it("after the wait times out, an open of the earlier thread wins", () => {
+			const c = pressAThenB();
+			advance(c, 3000);
+			c.setShell(shell([at("a", "IDLE", 3300), at("b", "IDLE", -1000), at("c", "IDLE", -9000)]));
+			expect(target(c)).toBe("a");
+		});
+	});
+
+	describe("prompt in flight", () => {
+		const TARGET_KEY = slot(9);
+		it("TARGET holds while a prompt is in flight and its flash shows, then catches up", () => {
+			const c = make([at("a", "IDLE", -1000), at("b", "IDLE", -5000)], { settings: { prompts: "go on" } });
+			c.setServerVersion(NIGHTLY);
+			c.press(PROMPTS);
+			expect(c.press(slot(0))).toEqual([{ type: "prompt", threadId: "a", text: "go on", mode: "start" }]);
+			c.setShell(shell([at("a", "IDLE", -1000), at("b", "IDLE", 500)]));
+			expect(c.face(TARGET_KEY).lines?.bottom).toBe("a");
+			c.commandDone("prompt", slot(0), { ok: true }, "start");
+			expect(word(c.face(slot(0)))).toBe("SENT");
+			expect(c.face(TARGET_KEY).lines?.bottom).toBe("a");
+			advance(c, 1500);
+			expect(target(c)).toBe("b");
+		});
+
+		it("a refused prompt doesn't hold the selection", () => {
+			const c = make([at("a", "IDLE", -1000), at("b", "IDLE", -5000)], { settings: { prompts: "go on" } });
+			c.setServerVersion(NIGHTLY);
+			c.press(PROMPTS);
+			c.press(slot(0));
+			c.commandDone("prompt", slot(0), { ok: false, error: "x" }, "start");
+			c.setShell(shell([at("a", "IDLE", -1000), at("b", "IDLE", 500)]));
+			expect(c.face(TARGET_KEY).lines?.bottom).toBe("b");
+		});
+	});
+
+	it("following stops on an unfixed server and resumes when it's fixed again", () => {
+		const c = follow([at("a", "IDLE", -5000), at("b", "IDLE", -1000)]);
+		expect(target(c)).toBe("b");
+		c.setServerVersion("0.1.13");
+		c.setShell(shell([at("a", "IDLE", 500), at("b", "IDLE", -1000)]));
+		expect(target(c)).toBe("b");
+		c.setServerVersion(NIGHTLY);
+		expect(target(c)).toBe("a");
+	});
+
+	it("a Next press wins over an older open", () => {
+		const c = follow([at("a", "DONE", -5000), at("b", "IDLE", -1000)]);
+		expect(target(c)).toBe("b");
+		expect(c.press(NEXT_ALL)).toEqual([{ type: "open", threadId: "a" }]);
+		c.setShell(shell([at("a", "DONE", -5000), at("b", "IDLE", -200)]));
+		expect(target(c)).toBe("a");
+	});
+
+	it("ticks after a deck press never re-select the last open", () => {
+		const c = follow([at("a", "IDLE", -5000), at("b", "IDLE", -1000)]);
+		c.press(slot(slotOf(c, "a")));
+		advance(c, 10_000);
+		expect(target(c)).toBe("a");
+	});
+
 	it("a removed selection stays clear", () => {
 		const c = follow([at("a", "IDLE", -5000), at("b", "IDLE", -1000)]);
 		expect(target(c)).toBe("b");

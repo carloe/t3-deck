@@ -34,6 +34,8 @@ export const FLASH_MS = 1500;
 /** How long a key says why its thread left (SETTLED, SNOOZED, …) before it goes blank. */
 export const GONE_MS = 3000;
 export const ARM_MS = 3000;
+/** How long a deck press waits for T3 to echo its open before echoes of earlier presses count again. */
+export const ECHO_MS = 2000;
 export const ONE_SHOT_MS = 450;
 const SLOT_KEYS = 10;
 const SCOPES: readonly Scope[] = ["approvals", "all"];
@@ -74,6 +76,10 @@ export class DeckController {
 	#selected: string | null = null;
 	/** When the selection was last made: a deck press (now) or a T3 open (its openedAt). */
 	#selectedAt = Number.NEGATIVE_INFINITY;
+	/** Threads deck presses opened within ECHO_MS of the last press (id → press time); their opens may be late echoes. */
+	#deckOpens = new Map<string, number>();
+	/** The last deck press, until T3 echoes its open or ECHO_MS passes. */
+	#awaiting: { id: string; until: number } | null = null;
 	/** The server records every thread switch, so the selection follows T3 Code too. */
 	#followOpens = false;
 	/** Thread key positions present in the profile, in fill order. */
@@ -394,14 +400,35 @@ export class DeckController {
 	/**
 	 * The thread T3 Code showed last becomes the selection when that open is newer than the last
 	 * selection (a deck press or an earlier open), so a stale or resent open never undoes a press.
+	 *
+	 * While the last deck press awaits its own echo, an open of a thread an earlier deck press
+	 * opened is that press's late echo: it's used up without selecting, so pressing A then B
+	 * can't briefly flip back to A. Opens of any other thread still win.
+	 *
+	 * Held while a prompt is in flight or its SENT/QUEUED flash shows, so TARGET keeps naming the
+	 * thread the prompt went to; the opens that arrived meanwhile apply once the hold lifts.
 	 */
 	#followT3(): void {
-		if (!this.#followOpens) return;
-		let newest: DerivedThread | undefined;
-		for (const t of this.#all) if (t.openedAt !== null && (newest === undefined || t.openedAt > (newest.openedAt ?? 0))) newest = t;
-		if (newest?.openedAt == null || newest.openedAt <= this.#selectedAt) return;
-		this.#select(newest.id);
-		this.#selectedAt = newest.openedAt;
+		if (!this.#followOpens || this.#promptShowing()) return;
+		const now = this.#now();
+		if (this.#awaiting && now >= this.#awaiting.until) this.#awaiting = null;
+		const fresh = this.#all.filter((t) => t.openedAt !== null && t.openedAt > this.#selectedAt).sort((x, y) => (x.openedAt ?? 0) - (y.openedAt ?? 0));
+		let pick: DerivedThread | undefined;
+		for (const t of fresh) {
+			this.#selectedAt = t.openedAt ?? this.#selectedAt;
+			const awaiting = this.#awaiting;
+			if (awaiting && t.id !== awaiting.id && this.#deckOpens.has(t.id)) continue;
+			if (awaiting && t.id === awaiting.id) this.#awaiting = null;
+			pick = t;
+		}
+		if (pick) this.#select(pick.id);
+	}
+
+	/** A prompt is out, or its SENT/QUEUED flash is still on its key. */
+	#promptShowing(): boolean {
+		for (const key of this.#inflight.keys()) if (key.startsWith("slot:")) return true;
+		for (const f of this.#flashes.values()) if (f.home) return true;
+		return false;
 	}
 
 	/**
@@ -410,9 +437,13 @@ export class DeckController {
 	 */
 	#pressSelect(id: string): void {
 		this.#select(id);
-		let newest = this.#now();
+		const now = this.#now();
+		let newest = now;
 		for (const t of this.#all) if (t.openedAt !== null && t.openedAt > newest) newest = t.openedAt;
 		this.#selectedAt = newest;
+		for (const [d, at] of this.#deckOpens) if (now - at >= ECHO_MS) this.#deckOpens.delete(d);
+		this.#deckOpens.set(id, now);
+		this.#awaiting = { id, until: now + ECHO_MS };
 	}
 
 	#select(id: string): void {
